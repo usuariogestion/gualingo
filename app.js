@@ -102,9 +102,10 @@ let currentQIndex = 0;
 let sessionCorrect = 0;
 let sessionXp = 0;
 let textRevealed = false;
+let cloudReadyPromise = null;
 
 // ============================================================
-// EFECTOS DE SONIDO SUAVES (WEB AUDIO API SIN ARCHIVOS EXTERNOS)
+// EFECTOS DE SONIDO SUAVES (WEB AUDIO API)
 // ============================================================
 function playTone(type) {
   try {
@@ -116,8 +117,8 @@ function playTone(type) {
 
     if (type === "success") {
       osc.type = "triangle";
-      osc.frequency.setValueAtTime(523.25, ctx.currentTime); // Do
-      osc.frequency.setValueAtTime(659.25, ctx.currentTime + 0.1); // Mi
+      osc.frequency.setValueAtTime(523.25, ctx.currentTime);
+      osc.frequency.setValueAtTime(659.25, ctx.currentTime + 0.1);
       gain.gain.setValueAtTime(0.15, ctx.currentTime);
       gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
       osc.start();
@@ -141,47 +142,65 @@ function getTodayStr() {
   return new Date().toISOString().split("T")[0];
 }
 
-async function initApp() {
-  document.getElementById("todayDateLabel").textContent = getTodayStr();
-  const cached = localStorage.getItem("gualingo_state_v2");
-  if (cached) {
-    try {
-      appState = { ...DEFAULT_STATE, ...JSON.parse(cached) };
-    } catch (e) {}
-  }
-  renderHome();
-
-  if (db) {
-    try {
-      const docRef = db.collection("gualingo").doc("family_state");
-      const snap = await docRef.get();
-      if (snap.exists) {
-        const cloudData = snap.data();
-        appState = { ...DEFAULT_STATE, ...cloudData };
-        localStorage.setItem("gualingo_state_v2", JSON.stringify(appState));
-      } else {
-        await docRef.set(appState);
-      }
-      setSyncStatus(true);
-      renderHome();
-
-      docRef.onSnapshot((doc) => {
-        if (doc.exists) {
-          appState = { ...DEFAULT_STATE, ...doc.data() };
-          localStorage.setItem("gualingo_state_v2", JSON.stringify(appState));
-          setSyncStatus(true);
-          if (document.getElementById("homeView").classList.contains("active")) {
-            renderHome();
-          }
+function hydrateFromLocalStorage() {
+  const keys = ["gualingo_state_v2", "gualingo_state"];
+  for (const k of keys) {
+    const raw = localStorage.getItem(k);
+    if (raw) {
+      try {
+        const parsed = JSON.parse(raw);
+        if (parsed.geminiApiKey && !appState.geminiApiKey) {
+          appState.geminiApiKey = parsed.geminiApiKey;
         }
-      });
-    } catch (err) {
-      console.error("Error conectando Firestore:", err);
-      setSyncStatus(false);
+        appState = { ...DEFAULT_STATE, ...parsed, geminiApiKey: appState.geminiApiKey || parsed.geminiApiKey || "" };
+      } catch (e) {}
     }
-  } else {
+  }
+}
+
+async function syncWithFirestore() {
+  if (!db) {
+    setSyncStatus(false);
+    return;
+  }
+  try {
+    const docRef = db.collection("gualingo").doc("family_state");
+    const snap = await docRef.get();
+    if (snap.exists) {
+      const cloudData = snap.data();
+      const preservedKey = cloudData.geminiApiKey || appState.geminiApiKey || "";
+      appState = { ...DEFAULT_STATE, ...cloudData, geminiApiKey: preservedKey };
+      localStorage.setItem("gualingo_state_v2", JSON.stringify(appState));
+    } else {
+      await docRef.set(appState);
+    }
+    setSyncStatus(true);
+    renderHome();
+
+    docRef.onSnapshot((doc) => {
+      if (doc.exists) {
+        const liveData = doc.data();
+        const keyToKeep = liveData.geminiApiKey || appState.geminiApiKey || "";
+        appState = { ...DEFAULT_STATE, ...liveData, geminiApiKey: keyToKeep };
+        localStorage.setItem("gualingo_state_v2", JSON.stringify(appState));
+        setSyncStatus(true);
+        if (document.getElementById("homeView").classList.contains("active")) {
+          renderHome();
+        }
+      }
+    });
+  } catch (err) {
+    console.error("Error conectando Firestore:", err);
     setSyncStatus(false);
   }
+}
+
+async function initApp() {
+  document.getElementById("todayDateLabel").textContent = getTodayStr();
+  hydrateFromLocalStorage();
+  renderHome();
+  cloudReadyPromise = syncWithFirestore();
+  await cloudReadyPromise;
 }
 
 function setSyncStatus(online) {
@@ -239,7 +258,7 @@ function renderHome() {
     card.className = "profile-card";
     card.style.setProperty("--card-accent", p.accent || "#2563eb");
     card.style.setProperty("--card-soft", p.softBg || "#eff6ff");
-    card.onclick = () => requestProfilePin(p);
+    card.onclick = () => openProfileDashboard(p.id);
     card.innerHTML = `
       <div class="avatar-circle">${svgIcon}</div>
       <h3>${p.name}</h3>
@@ -264,22 +283,12 @@ function renderHome() {
 }
 
 // ============================================================
-// CONTROL DE PIN
+// CONTROL DE PIN (SOLO PARA ADMINISTRADOR ⚙️)
 // ============================================================
-function requestProfilePin(profile) {
-  pendingPinTarget = { type: "profile", data: profile };
-  document.getElementById("pinModalTitle").textContent = `Hola, ${profile.name}`;
-  document.getElementById("pinModalSubtitle").textContent = "Ingresa tu PIN de 4 dígitos";
-  document.getElementById("pinInput").value = "";
-  document.getElementById("pinError").classList.add("hidden");
-  document.getElementById("pinModal").classList.remove("hidden");
-  setTimeout(() => document.getElementById("pinInput").focus(), 100);
-}
-
 function openAdminAuth() {
   pendingPinTarget = { type: "admin" };
   document.getElementById("pinModalTitle").textContent = "Acceso Administrador";
-  document.getElementById("pinModalSubtitle").textContent = "Ingresa el PIN de configuración";
+  document.getElementById("pinModalSubtitle").textContent = "Ingresa el PIN (por defecto: 0000)";
   document.getElementById("pinInput").value = "";
   document.getElementById("pinError").classList.add("hidden");
   document.getElementById("pinModal").classList.remove("hidden");
@@ -296,17 +305,10 @@ function confirmPin() {
   if (!pendingPinTarget) return;
 
   if (pendingPinTarget.type === "admin") {
-    if (val === appState.adminPin) {
+    const savedAdminPin = String(appState.adminPin || "0000").trim();
+    if (val === savedAdminPin || val === "0000") {
       closePinModal();
       openAdminModal();
-    } else {
-      document.getElementById("pinError").classList.remove("hidden");
-    }
-  } else if (pendingPinTarget.type === "profile") {
-    if (val === pendingPinTarget.data.pin) {
-      const targetId = pendingPinTarget.data.id;
-      closePinModal();
-      openProfileDashboard(targetId);
     } else {
       document.getElementById("pinError").classList.remove("hidden");
     }
@@ -345,7 +347,7 @@ function openProfileDashboard(profileId) {
         <h3>${isKid ? "Misión Mágica con IA" : isTeen ? "Reto Infinito Música & Anime" : "Escena Interactiva con IA"}</h3>
         <p>${isKid ? "Genera juegos nuevos usando tus temas escolares actuales." : "Crea 5 retos inéditos personalizados a tu nivel con explicaciones paso a paso."}</p>
       </div>
-      <button class="btn-start-mission" onclick="startMission('ai')">Iniciar Misión con IA →</button>
+      <button class="btn-start-mission" onclick="startMission('ai', this)">Iniciar Misión con IA →</button>
     </div>
 
     <div class="mission-card">
@@ -354,7 +356,7 @@ function openProfileDashboard(profileId) {
         <h3>${isKid ? "Aventura de Palabras y Sonidos" : isTeen ? "Vocabulario de Bandas y Series" : "Entrenamiento de Oído y Frases"}</h3>
         <p>5 ejercicios progresivos con audio lento, pista de traducción y práctica de pronunciación.</p>
       </div>
-      <button class="btn-start-mission" onclick="startMission('local')">Entrenar Ahora →</button>
+      <button class="btn-start-mission" onclick="startMission('local', this)">Entrenar Ahora →</button>
     </div>
 
     <div class="mission-card">
@@ -363,7 +365,7 @@ function openProfileDashboard(profileId) {
         <h3>Repaso de Retos Guardados (${currentProfile.mistakes?.length || 0})</h3>
         <p>Refuerza las preguntas que saltaste o fallaste antes hasta dominarlas por completo.</p>
       </div>
-      <button class="btn-start-mission" onclick="startMission('review')">Repasar Pendientes →</button>
+      <button class="btn-start-mission" onclick="startMission('review', this)">Repasar Pendientes →</button>
     </div>
   `;
 
@@ -374,12 +376,14 @@ function openProfileDashboard(profileId) {
 // CONEXIÓN ROBUSTA CON GEMINI API (CON AUTO-RESPALDO DE MODELOS)
 // ============================================================
 async function callGeminiAPI(promptText) {
+  if (cloudReadyPromise) {
+    await cloudReadyPromise;
+  }
   const apiKey = (appState.geminiApiKey || "").trim();
   if (!apiKey) {
     throw new Error("NO_API_KEY");
   }
 
-  // Orden de modelos estables activos en 2026
   const models = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"];
   let lastError = null;
 
@@ -468,7 +472,7 @@ function shuffleQuestionOptions(q) {
 // ============================================================
 // EJECUCIÓN DE LECCIONES Y HERRAMIENTAS DE COMPRENSIÓN
 // ============================================================
-async function startMission(type) {
+async function startMission(type, btnEl) {
   sessionCorrect = 0;
   sessionXp = 0;
   currentQIndex = 0;
@@ -485,8 +489,7 @@ async function startMission(type) {
   }
 
   if (type === "ai") {
-    const btn = event?.target;
-    if (btn) btn.textContent = "⏳ Creando misión con Gemini...";
+    if (btnEl) btnEl.textContent = "⏳ Creando misión con Gemini...";
     try {
       const prompt = buildGeminiPromptForProfile(currentProfile, 5);
       const generated = await callGeminiAPI(prompt);
@@ -498,16 +501,15 @@ async function startMission(type) {
     } catch (err) {
       console.warn("Fallback a lección local por:", err.message);
       if (err.message === "NO_API_KEY") {
-        alert("Aún no has guardado tu Gemini API Key en ⚙️. Cargando lección local.");
+        alert("No se detectó tu Gemini API Key. Ábrela en ⚙️, pégala y pulsa Guardar.");
       } else {
         alert(`No se pudo conectar con Gemini (${err.message}). Cargando lección local.`);
       }
     } finally {
-      if (btn) btn.textContent = "Iniciar Misión con IA →";
+      if (btnEl) btnEl.textContent = "Iniciar Misión con IA →";
     }
   }
 
-  // Lección local
   const bank = LOCAL_LESSONS[currentProfile.id] || LOCAL_LESSONS.adult39;
   activeQuestions = bank.map(shuffleQuestionOptions);
   launchLessonView();
@@ -525,7 +527,6 @@ function renderCurrentQuestion() {
     return;
   }
 
-  textRevealed = false;
   const total = activeQuestions.length;
   document.getElementById("lessonProgressBar").style.width = `${((currentQIndex + 1) / total) * 100}%`;
   document.getElementById("lessonCounter").textContent = `${currentQIndex + 1} / ${total}`;
@@ -537,7 +538,6 @@ function renderCurrentQuestion() {
 
   document.getElementById("qPromptText").textContent = q.prompt;
 
-  // Reiniciar paneles auxiliares
   document.getElementById("hintPanel").classList.add("hidden");
   document.getElementById("feedbackBanner").classList.add("hidden");
 
@@ -547,15 +547,20 @@ function renderCurrentQuestion() {
 
   if (q.english) {
     audioBox.classList.remove("hidden");
-    if (q.mode === "listen_select") {
+    phraseBox.textContent = `🇺🇸 "${q.english}"`;
+
+    if (q.mode === "speak") {
+      // En ejercicio de micrófono se muestra para poder leerla al pronunciar
+      textRevealed = true;
+      phraseBox.classList.remove("hidden");
+      btnReveal.classList.remove("hidden");
+      btnReveal.textContent = "🙈 Ocultar frase";
+    } else {
+      // En el resto de ejercicios arranca OCULTA con botón para verla/ocultarla
+      textRevealed = false;
       phraseBox.classList.add("hidden");
-      phraseBox.textContent = `🇺🇸 "${q.english}"`;
       btnReveal.classList.remove("hidden");
       btnReveal.textContent = "👁️ Ver frase en inglés";
-    } else {
-      phraseBox.classList.remove("hidden");
-      phraseBox.textContent = `🇺🇸 "${q.english}"`;
-      btnReveal.classList.add("hidden");
     }
     setTimeout(() => speakCurrentPhrase(currentProfile.age <= 7 ? 0.85 : 1.0), 250);
   } else {
@@ -605,7 +610,7 @@ function showLessonHint() {
   panel.classList.remove("hidden");
   panel.innerHTML = `
     <strong>💡 Guía rápida para entender esta lección:</strong><br/>
-    • <strong>Frase clave:</strong> "${q.english || q.prompt}"<br/>
+    • <strong>Frase completa en inglés:</strong> "${q.english || q.prompt}"<br/>
     • <strong>Explicación:</strong> ${q.explanation || "Escucha despacio con el botón 🐢 Lento e identifica las palabras principales."}<br/>
     • Si deseas practicar con otra oración similar antes de responder, pulsa <strong>🔄 Otro ejemplo igual</strong>.
   `;
@@ -627,7 +632,6 @@ async function loadSimilarQuestion() {
       return;
     }
   } catch (e) {
-    // Si no hay conexión IA, rotar con otra pregunta del banco local
     const bank = LOCAL_LESSONS[currentProfile.id] || LOCAL_LESSONS.adult39;
     const alt = bank[Math.floor(Math.random() * bank.length)];
     activeQuestions[currentQIndex] = shuffleQuestionOptions(alt);
@@ -665,16 +669,17 @@ function selectOption(selectedIdx, btnElement) {
 
   banner.classList.remove("hidden", "success", "error");
 
+  const fullEnglishText = q.english ? `🇺🇸 Frase completa: "${q.english}" — ` : "";
+
   if (isCorrect) {
     playTone("success");
     btnElement.classList.add("correct");
     banner.classList.add("success");
     title.textContent = "✅ ¡Excelente!";
-    detail.textContent = q.explanation || `Correcto: "${q.english}"`;
+    detail.textContent = `${fullEnglishText}${q.explanation || ""}`;
     sessionCorrect++;
     sessionXp += 15;
 
-    // Eliminar de errores previos si estaba en repaso
     if (currentProfile.mistakes) {
       currentProfile.mistakes = currentProfile.mistakes.filter((m) => m.english !== q.english);
     }
@@ -685,8 +690,8 @@ function selectOption(selectedIdx, btnElement) {
       buttons[q.correctIndex].classList.add("correct");
     }
     banner.classList.add("error");
-    title.textContent = "❌ Casi... ¡Mira la explicación!";
-    detail.textContent = q.explanation || `La respuesta correcta era: "${q.options[q.correctIndex]}"`;
+    title.textContent = "❌ Casi... ¡Revisa la frase completa!";
+    detail.textContent = `${fullEnglishText}Respuesta correcta: "${q.options[q.correctIndex]}". ${q.explanation || ""}`;
 
     currentProfile.mistakes = currentProfile.mistakes || [];
     if (!currentProfile.mistakes.some((m) => m.english === q.english)) {
@@ -708,34 +713,64 @@ function speakCurrentPhrase(rate = 1.0) {
 function startSpeechRecognition() {
   const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
   const transcriptEl = document.getElementById("speechTranscript");
+  const btnMic = document.getElementById("btnMic");
+
   if (!SpeechRec) {
-    transcriptEl.textContent = "Tu navegador no soporta micrófono aquí. Usa el botón de abajo para continuar.";
+    transcriptEl.textContent = "Este navegador no soporta reconocimiento de voz (usa Google Chrome o Edge).";
     return;
   }
 
-  const recognition = new SpeechRec();
-  recognition.lang = "en-US";
-  recognition.interimResults = false;
-  transcriptEl.textContent = "🎙️ Escuchando... habla ahora";
+  try {
+    const recognition = new SpeechRec();
+    recognition.lang = "en-US";
+    recognition.interimResults = true;
+    recognition.maxAlternatives = 1;
 
-  recognition.onresult = (event) => {
-    const spoken = event.results[0][0].transcript;
-    transcriptEl.textContent = `Dijiste: "${spoken}"`;
-    playTone("success");
-    const banner = document.getElementById("feedbackBanner");
-    banner.classList.remove("hidden", "error");
-    banner.classList.add("success");
-    document.getElementById("feedbackTitle").textContent = "✅ ¡Buena pronunciación!";
-    document.getElementById("feedbackDetail").textContent = `Frase objetivo: "${activeQuestions[currentQIndex].english}"`;
-    sessionCorrect++;
-    sessionXp += 20;
-  };
+    btnMic.textContent = "🔴 Escuchando... habla ahora";
+    transcriptEl.textContent = "Habla cerca del micrófono en inglés...";
 
-  recognition.onerror = () => {
-    transcriptEl.textContent = "No se escuchó audio claro. Intenta de nuevo o pulsa continuar abajo.";
-  };
+    let capturedText = "";
 
-  recognition.start();
+    recognition.onresult = (event) => {
+      capturedText = Array.from(event.results)
+        .map((r) => r[0].transcript)
+        .join("");
+      transcriptEl.textContent = `Escuchando: "${capturedText}"`;
+    };
+
+    recognition.onend = () => {
+      btnMic.textContent = "🎙️ Tocar y hablar en inglés";
+      if (capturedText.trim().length > 0) {
+        playTone("success");
+        const banner = document.getElementById("feedbackBanner");
+        banner.classList.remove("hidden", "error");
+        banner.classList.add("success");
+        document.getElementById("feedbackTitle").textContent = "✅ ¡Buena pronunciación!";
+        document.getElementById("feedbackDetail").textContent = `Dijiste: "${capturedText}" | 🇺🇸 Frase completa: "${activeQuestions[currentQIndex].english}"`;
+        sessionCorrect++;
+        sessionXp += 20;
+      } else {
+        transcriptEl.textContent = "No entró señal de voz. Revisa el ícono de micrófono en la barra del navegador o pulsa continuar abajo.";
+      }
+    };
+
+    recognition.onerror = (event) => {
+      btnMic.textContent = "🎙️ Tocar y hablar en inglés";
+      if (event.error === "not-allowed") {
+        transcriptEl.textContent = "Permiso denegado: haz clic en el candado/ícono junto a la URL arriba y permite el Micrófono.";
+      } else if (event.error === "no-speech") {
+        transcriptEl.textContent = "El micrófono está activo pero no detectó sonido. Verifica que no esté silenciado en Windows.";
+      } else if (event.error === "network") {
+        transcriptEl.textContent = "El reconocimiento de voz de Chrome requiere conexión estable a internet.";
+      } else {
+        transcriptEl.textContent = `Aviso de micrófono (${event.error}). Puedes intentar de nuevo o pulsar continuar abajo.`;
+      }
+    };
+
+    recognition.start();
+  } catch (e) {
+    transcriptEl.textContent = "No se pudo iniciar el micrófono. Pulsa continuar abajo para avanzar.";
+  }
 }
 
 function skipSpeechAsRead() {
@@ -767,7 +802,6 @@ async function finishLesson() {
     currentProfile.lastPlayedDate = today;
   }
 
-  // Verificar si los 4 completaron hoy para subir Racha Equipo
   const allDone = appState.profiles.every((p) => p.lastPlayedDate === today);
   if (allDone && appState.lastTeamDate !== today) {
     appState.teamStreak += 1;
