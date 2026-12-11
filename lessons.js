@@ -1,261 +1,241 @@
-// Banco base híbrido para que GUALINGO funcione al instante incluso sin conexión a IA
-const DEFAULT_DATA = {
-  config: {
-    adminPin: "0000",
-    geminiApiKey: "",
-    teamStreak: 0,
-    teamShields: 1,
-    lastTeamCheckDate: ""
-  },
-  profiles: [
+// Banco base pedagógico enriquecido con explicaciones claras por cada lección
+const LOCAL_LESSONS = {
+  kid6: [
     {
-      id: "p1",
-      name: "Jugador 1 (6 años)",
-      age: 6,
-      level: "cero",
-      avatar: "🍄",
-      pin: "1111",
-      xp: 0,
-      streak: 0,
-      lastDoneDate: "",
-      interests: ["Mario Bros", "Ben 10", "Spider-Man", "Bob Esponja"],
-      weakTopics: []
+      topic: "Colores y Objetos • Visual",
+      mode: "listen_select",
+      prompt: "Escucha el color y elige su significado:",
+      english: "Blue",
+      options: ["Azul", "Rojo", "Amarillo", "Verde"],
+      correctIndex: 0,
+      explanation: "'Blue' significa Azul (como el cielo o el mar). Se pronuncia 'blú'."
     },
     {
-      id: "p2",
-      name: "Jugadora 2 (12 años)",
-      age: 12,
-      level: "basico",
-      avatar: "🎸",
-      pin: "2222",
-      xp: 0,
-      streak: 0,
-      lastDoneDate: "",
-      interests: ["Otaku / Anime", "Música", "Guitarras"],
-      weakTopics: []
+      topic: "Animales • Sonido",
+      mode: "translate_es_en",
+      prompt: "¿Cómo se dice 'Perro' en inglés?",
+      english: "Dog",
+      options: ["Dog", "Cat", "Bird", "Fish"],
+      correctIndex: 0,
+      explanation: "'Dog' es perro. Dato extra: 'Puppy' es un cachorro pequeño."
     },
     {
-      id: "p3",
-      name: "Jugador 3 (39 años)",
-      age: 39,
-      level: "conversacion",
-      avatar: "⚡",
-      pin: "3333",
-      xp: 0,
-      streak: 0,
-      lastDoneDate: "",
-      interests: ["Stranger Things", "Game of Thrones", "Avengers"],
-      weakTopics: []
+      topic: "Saludos • Básico",
+      mode: "listen_select",
+      prompt: "Escucha el saludo y elige qué significa:",
+      english: "Good morning!",
+      options: ["¡Buenos días!", "¡Buenas noches!", "¡Hasta mañana!", "¡Por favor!"],
+      correctIndex: 0,
+      explanation: "'Good' = bueno/buenos, 'Morning' = mañana. Se usa antes del mediodía."
     },
     {
-      id: "p4",
-      name: "Jugador 4 (41 años)",
-      age: 41,
-      level: "conversacion",
-      avatar: "🛡️",
-      pin: "4444",
-      xp: 0,
-      streak: 0,
-      lastDoneDate: "",
-      interests: ["Stranger Things", "Game of Thrones", "Avengers"],
-      weakTopics: []
+      topic: "Números 1 al 10",
+      mode: "translate_es_en",
+      prompt: "Elige el número CINCO en inglés:",
+      english: "Five",
+      options: ["Five", "Three", "Seven", "Two"],
+      correctIndex: 0,
+      explanation: "Conteo rápido: One (1), Two (2), Three (3), Four (4), Five (5)."
+    },
+    {
+      topic: "Familia • Casa",
+      mode: "speak",
+      prompt: "Repite en voz alta esta frase fácil:",
+      english: "I love my family",
+      options: [],
+      correctIndex: 0,
+      explanation: "'I love' significa 'Yo amo' y 'my family' significa 'mi familia'."
     }
   ],
-  schoolModules: [
+  teen12: [
     {
-      id: "sch_demo_1",
-      subject: "Inglés + Colores",
-      topic: "Los colores de los héroes",
-      theme: "Spider-Man",
-      items: [
-        {
-          type: "choice",
-          badge: "🕷️ Spider-Man • Colores",
-          prompt: "Escucha el color del traje de Spider-Man y tócalo:",
-          speakText: "Red",
-          options: ["🔴 Red", "🟢 Green", "🟡 Yellow", "⚫ Black"],
-          answer: "🔴 Red",
-          explanation: "¡Red significa Rojo!"
-        },
-        {
-          type: "choice",
-          badge: "🧽 Bob Esponja • Colores",
-          prompt: "¿De qué color es Bob Esponja?",
-          speakText: "Yellow",
-          options: ["🔵 Blue", "🟡 Yellow", "🟣 Purple", "🟠 Orange"],
-          answer: "🟡 Yellow",
-          explanation: "¡Yellow significa Amarillo!"
-        },
-        {
-          type: "choice",
-          badge: "⌚ Ben 10 • Números",
-          prompt: "Escucha el número en inglés:",
-          speakText: "Ten",
-          options: ["5️⃣ Five", "🔟 Ten", "2️⃣ Two", "1️⃣ One"],
-          answer: "🔟 Ten",
-          explanation: "¡Ten es el número 10, como Ben 10!"
-        }
-      ]
-    }
-  ]
-};
-
-const BUILTIN_LESSONS = {
-  // 6 AÑOS: CERO ABSOLUTO (Visual, audio automático, palabras sueltas)
-  cero: [
-    {
-      type: "choice",
-      badge: "🍄 Super Mario • Saludos",
-      prompt: "Mario dice 'Hello!' cuando llega. ¿Qué significa?",
-      speakText: "Hello!",
-      options: ["👋 Hola", "😴 Adiós", "🍎 Manzana", "🐶 Perro"],
-      answer: "👋 Hola",
-      explanation: "'Hello' significa ¡Hola!"
-    },
-    {
-      type: "choice",
-      badge: "🕷️ Spider-Man • Acciones",
-      prompt: "Escucha lo que hace Spider-Man:",
-      speakText: "Jump",
-      options: ["🦘 Saltar (Jump)", "💤 Dormir", "🍽️ Comer", "😭 Llorar"],
-      answer: "🦘 Saltar (Jump)",
-      explanation: "'Jump' significa Saltar."
-    },
-    {
-      type: "speak",
-      badge: "⌚ Ben 10 • Tu turno de hablar",
-      prompt: "Toca el micrófono y di: 'Hero'",
-      speakText: "Hero",
-      expectedSpeech: "hero",
-      explanation: "'Hero' significa Héroe."
-    },
-    {
-      type: "choice",
-      badge: "🧽 Bob Esponja • Amigos",
-      prompt: "Patricio es el mejor 'Friend' de Bob. ¿Qué es 'Friend'?",
-      speakText: "Friend",
-      options: ["🤝 Amigo", "🚗 Carro", "🏠 Casa", "📚 Libro"],
-      answer: "🤝 Amigo",
-      explanation: "'Friend' significa Amigo."
-    },
-    {
-      type: "choice",
-      badge: "🍄 Mario Bros • Tamaños",
-      prompt: "Cuando Mario come un hongo se vuelve 'Big':",
-      speakText: "Big",
-      options: ["🦖 Grande", "🐜 Pequeño", "🥶 Frío", "🐢 Lento"],
-      answer: "🦖 Grande",
-      explanation: "'Big' significa Grande."
-    }
-  ],
-
-  // 12 AÑOS: ESCOLAR BÁSICO + OTAKU / MÚSICA / GUITARRAS
-  basico: [
-    {
-      type: "choice",
-      badge: "🎸 Música & Guitarras",
-      prompt: "Completa la frase: 'I practice the ______ every afternoon.'",
-      speakText: "I practice the guitar every afternoon.",
-      options: ["guitar", "kitchen", "window", "mountain"],
-      answer: "guitar",
-      explanation: "'I practice the guitar every afternoon' = Practico la guitarra cada tarde."
-    },
-    {
-      type: "order",
-      badge: "🎌 Cultura Otaku • Ordena la frase",
-      prompt: "Ordena en inglés: 'Mi anime favorito es muy emocionante'",
-      speakText: "My favorite anime is very exciting",
-      tokens: ["exciting", "My", "is", "favorite", "very", "anime"],
-      answer: "My favorite anime is very exciting",
-      explanation: "En inglés el adjetivo va antes del sustantivo: 'My favorite anime'."
-    },
-    {
-      type: "choice",
-      badge: "🎧 Listening Rápido",
-      prompt: "Escucha el audio y elige qué quiere decir:",
-      speakText: "Can you play that song again?",
+      topic: "Música y Guitarras • Vocabulario",
+      mode: "listen_select",
+      prompt: "Escucha la frase sobre música y elige su sentido:",
+      english: "I am practicing a new guitar riff today.",
       options: [
-        "¿Puedes tocar esa canción otra vez?",
-        "¿Dónde compraste esa guitarra?",
-        "No me gusta el volumen alto",
-        "Mañana vamos al concierto"
+        "Estoy practicando un nuevo riff de guitarra hoy.",
+        "Compré una batería nueva ayer por la tarde.",
+        "La canción favorita de mi banda dura diez minutos.",
+        "El concierto fue cancelado por la lluvia."
       ],
-      answer: "¿Puedes tocar esa canción otra vez?",
-      explanation: "'Play that song again' = Tocar/reproducir esa canción de nuevo."
+      correctIndex: 0,
+      explanation: "'Practicing' = practicando (terminación -ing indica acción en progreso). 'Guitar riff' = secuencia corta de notas en guitarra."
     },
     {
-      type: "speak",
-      badge: "🎤 Pronunciación",
-      prompt: "Lee en voz alta en inglés:",
-      speakText: "I want to learn a new song today",
-      expectedSpeech: "i want to learn a new song today",
-      explanation: "Excelente práctica de fluidez cotidiana."
+      topic: "Anime y Cultura • Expresiones",
+      mode: "context_en",
+      prompt: "Completa la frase: 'This anime opening song is _____!'",
+      english: "This anime opening song is awesome!",
+      options: ["awesome", "boring", "sleepy", "expensive"],
+      correctIndex: 0,
+      explanation: "'Awesome' significa genial o increíble. Es una de las palabras más usadas por jóvenes en inglés."
     },
     {
-      type: "order",
-      badge: "🎌 Diálogo Convención",
-      prompt: "Ordena: '¿Quién es tu personaje favorito?'",
-      speakText: "Who is your favorite character?",
-      tokens: ["character?", "Who", "favorite", "is", "your"],
-      answer: "Who is your favorite character?",
-      explanation: "Estructura de pregunta con Who + to be + posesivo."
+      topic: "Conversación • Gustos",
+      mode: "translate_es_en",
+      prompt: "¿Cómo dirías '¿Cuál es tu banda favorita?' en inglés?",
+      english: "What is your favorite band?",
+      options: [
+        "What is your favorite band?",
+        "Where is your guitar case?",
+        "When does the movie start?",
+        "Who is playing the piano?"
+      ],
+      correctIndex: 0,
+      explanation: "'What is...' se usa para preguntar 'Cuál es...' o 'Qué es...'."
+    },
+    {
+      topic: "Inglés Escolar • Rutina",
+      mode: "listen_select",
+      prompt: "Escucha con atención y selecciona la traducción correcta:",
+      english: "She always listens to music with her headphones.",
+      options: [
+        "Ella siempre escucha música con sus audífonos.",
+        "Ella nunca lleva su mochila a la escuela.",
+        "Nosotros tocamos juntos todos los viernes.",
+        "Él perdió sus audífonos en el autobús."
+      ],
+      correctIndex: 0,
+      explanation: "'Always' = siempre. 'Headphones' = audífonos o auriculares."
+    },
+    {
+      topic: "Pronunciación • Reto",
+      mode: "speak",
+      prompt: "Pronuncia esta frase con ritmo natural:",
+      english: "Music makes everything better",
+      options: [],
+      correctIndex: 0,
+      explanation: "'Makes everything better' significa 'hace que todo sea mejor'."
     }
   ],
-
-  // 39 Y 41 AÑOS: HABLAR Y ENTENDER + SERIES (STRANGER THINGS, GOT, AVENGERS)
-  conversacion: [
+  adult39: [
     {
-      type: "choice",
-      badge: "🔦 Stranger Things • Comprensión Auditiva",
-      prompt: "Escucha la frase sin leerla primero y elige su sentido real:",
-      speakText: "Something strange is happening in this town and nobody wants to talk about it.",
+      topic: "Stranger Things • Comprensión Auditiva",
+      mode: "listen_select",
+      prompt: "Escucha la frase (puedes ver el texto con 👁️ si lo necesitas) y elige su sentido real:",
+      english: "Something strange is happening in this town and nobody wants to talk about it.",
       options: [
         "Algo extraño pasa en este pueblo y nadie quiere hablar de ello.",
         "Todos en el pueblo saben exactamente qué ocurrió anoche.",
         "Necesitamos salir de la ciudad antes de que oscurezca.",
         "Nadie quiere regresar a la escuela después del verano."
       ],
-      answer: "Algo extraño pasa en este pueblo y nadie quiere hablar de ello.",
-      explanation: "'Nobody wants to talk about it' = Nadie quiere hablar de ello."
+      correctIndex: 0,
+      explanation: "'Nobody wants to talk about it' = Nadie quiere hablar de ello ('nobody' ya niega la frase, por eso el verbo va en afirmativo)."
     },
     {
-      type: "speak",
-      badge: "🛡️ Avengers • Shadowing (Escucha y repite)",
-      prompt: "Escucha el ritmo natural y repítelo con tu micrófono:",
-      speakText: "Whatever it takes, we have to finish this mission together.",
-      expectedSpeech: "whatever it takes we have to finish this mission together",
-      explanation: "'Whatever it takes' es una expresión muy usada: 'Cueste lo que cueste'."
-    },
-    {
-      type: "order",
-      badge: "🐉 Game of Thrones • Estructura Conversacional",
-      prompt: "Construye: 'Si no trabajamos juntos, no sobreviviremos al invierno'",
-      speakText: "If we don't work together, we won't survive the winter",
-      tokens: ["survive", "If", "together,", "we don't work", "the winter", "we won't"],
-      answer: "If we don't work together, we won't survive the winter",
-      explanation: "Primer condicional en inglés: If + presente simple, will/won't + verbo."
-    },
-    {
-      type: "choice",
-      badge: "🎬 Conversación Natural",
-      prompt: "En una serie escuchas: 'I wouldn't count on it.' ¿Qué significa en español natural?",
-      speakText: "I wouldn't count on it.",
+      topic: "Avengers • Diálogo de Acción",
+      mode: "context_en",
+      prompt: "Elige la respuesta natural en inglés para: 'We don't have much time left.'",
+      english: "Then let's make every second count.",
       options: [
-        "Yo no contaría con eso / No te hagas ilusiones.",
-        "No sé contar hasta ese número.",
-        "Cuenta conmigo para mañana.",
-        "Ya lo tengo todo calculado."
+        "Then let's make every second count.",
+        "I forgot where I parked my bicycle.",
+        "The weather will be sunny tomorrow.",
+        "Please pass me the salt and pepper."
       ],
-      answer: "Yo no contaría con eso / No te hagas ilusiones.",
-      explanation: "Modismo indispensable para entender series y películas en inglés."
+      correctIndex: 0,
+      explanation: "'Let's make every second count' = Hagamos que cada segundo cuente ('Let's' = invitación a hacer algo juntos)."
     },
     {
-      type: "speak",
-      badge: "🎙️ Respuesta Rápida",
-      prompt: "Responde en voz alta leyendo esta frase clave:",
-      speakText: "Could you explain that part one more time, please?",
-      expectedSpeech: "could you explain that part one more time please",
-      explanation: "Frase clave para pedir aclaración en conversaciones reales."
+      topic: "Game of Thrones • Estrategia",
+      mode: "listen_select",
+      prompt: "Escucha la advertencia y elige su significado:",
+      english: "Never forget what you are, because the world will not.",
+      options: [
+        "Nunca olvides lo que eres, porque el mundo no lo hará.",
+        "Siempre recuerda dónde dejaste tu espada.",
+        "El invierno llegará más rápido de lo esperado.",
+        "Nadie puede confiar en las promesas del rey."
+      ],
+      correctIndex: 0,
+      explanation: "'Will not' (o 'won't') al final evita repetir 'forget what you are': '...porque el mundo no lo hará'."
+    },
+    {
+      topic: "Fluidez Real • Frases Clave",
+      mode: "translate_es_en",
+      prompt: "¿Cómo dirías de forma natural: 'No tengo idea de lo que está pasando'?",
+      english: "I have no idea what is going on.",
+      options: [
+        "I have no idea what is going on.",
+        "I am going to the supermarket now.",
+        "She didn't tell me her phone number.",
+        "We should order pizza tonight."
+      ],
+      correctIndex: 0,
+      explanation: "'What is going on' es la forma más natural en películas y series para decir 'qué está pasando'."
+    },
+    {
+      topic: "Speaking • Fluidez",
+      mode: "speak",
+      prompt: "Pronuncia con seguridad esta frase de película:",
+      english: "Whatever it takes, we will figure it out",
+      options: [],
+      correctIndex: 0,
+      explanation: "'Whatever it takes' = Cueste lo que cueste. 'Figure it out' = resolverlo / descubrir cómo hacerlo."
+    }
+  ],
+  adult41: [
+    {
+      topic: "Avengers • Comprensión Auditiva",
+      mode: "listen_select",
+      prompt: "Escucha la frase y selecciona su significado exacto:",
+      english: "If we can't protect the Earth, you can be sure we'll avenge it.",
+      options: [
+        "Si no podemos proteger la Tierra, puedes estar seguro de que la vengaremos.",
+        "Ya hemos encontrado una forma de viajar en el tiempo.",
+        "Necesitamos reunir a todo el equipo antes del amanecer.",
+        "El plan funcionó mejor de lo que imaginábamos."
+      ],
+      correctIndex: 0,
+      explanation: "'We'll' es la contracción de 'We will' (futuro: nosotros lo haremos). 'Avenge' = vengar."
+    },
+    {
+      topic: "Stranger Things • Misterio",
+      mode: "context_en",
+      prompt: "Completa la frase: 'Friends don't _____ to each other.'",
+      english: "Friends don't lie to each other.",
+      options: ["lie", "swim", "cook", "drive"],
+      correctIndex: 0,
+      explanation: "Frase icónica de Eleven: 'Friends don't lie' (Los amigos no mienten). 'Each other' = el uno al otro."
+    },
+    {
+      topic: "Game of Thrones • Negociación",
+      mode: "listen_select",
+      prompt: "Escucha la frase y elige la interpretación correcta:",
+      english: "A wise man never makes promises he cannot keep.",
+      options: [
+        "Un hombre sabio nunca hace promesas que no puede cumplir.",
+        "Todos los reinos deben pagar sus deudas a tiempo.",
+        "La batalla comenzará apenas salga el sol.",
+        "Es mejor guardar silencio durante la reunión."
+      ],
+      correctIndex: 0,
+      explanation: "'Keep a promise' = cumplir una promesa (literalmente 'mantenerla')."
+    },
+    {
+      topic: "Conversación Cotidiana • Trabajo y Vida",
+      mode: "translate_es_en",
+      prompt: "¿Cómo expresas: 'Tiene mucho sentido lo que dices'?",
+      english: "What you are saying makes a lot of sense.",
+      options: [
+        "What you are saying makes a lot of sense.",
+        "I need to charge my phone battery.",
+        "Can you repeat the address slowly?",
+        "Let's meet at the coffee shop."
+      ],
+      correctIndex: 0,
+      explanation: "'Make sense' significa 'tener sentido'. 'A lot of sense' = mucho sentido."
+    },
+    {
+      topic: "Speaking • Expresión Natural",
+      mode: "speak",
+      prompt: "Di en voz alta esta expresión muy común en inglés:",
+      english: "That sounds like a great plan to me",
+      options: [],
+      correctIndex: 0,
+      explanation: "'Sounds like...' = Suena como... / Me parece un gran plan."
     }
   ]
 };

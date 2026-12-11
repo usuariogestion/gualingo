@@ -3,206 +3,270 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>GUALINGO — Inglés en Familia</title>
+  <title>GUALINGO — Aventura de Inglés Familiar</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="style.css" />
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet">
+  <!-- Firebase SDK Compat v10 -->
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
 </head>
 <body>
-  <div id="app">
-    <!-- BARRA SUPERIOR -->
-    <header class="topbar">
-      <div class="brand" onclick="goHome()">
-        <span class="logo-badge">🦉</span>
-        <div>
-          <h1>GUALINGO</h1>
-          <span class="subtitle">Aventura de Inglés Familiar</span>
-        </div>
+  <div class="bg-decor"></div>
+
+  <!-- BARRA SUPERIOR -->
+  <header class="topbar">
+    <div class="brand" onclick="goHome()" title="Volver al inicio">
+      <div class="brand-logo">
+        <svg viewBox="0 0 64 64" width="38" height="38" fill="none">
+          <rect width="64" height="64" rx="18" fill="url(#owlGrad)"/>
+          <circle cx="23" cy="28" r="9" fill="#FFFFFF"/>
+          <circle cx="41" cy="28" r="9" fill="#FFFFFF"/>
+          <circle cx="24.5" cy="28" r="4.5" fill="#1E293B"/>
+          <circle cx="39.5" cy="28" r="4.5" fill="#1E293B"/>
+          <circle cx="26" cy="26.5" r="1.5" fill="#FFFFFF"/>
+          <circle cx="41" cy="26.5" r="1.5" fill="#FFFFFF"/>
+          <path d="M28 36L32 42L36 36H28Z" fill="#F59E0B"/>
+          <path d="M14 18L22 22L18 14L14 18Z" fill="#FDE047"/>
+          <path d="M50 18L42 22L46 14L50 18Z" fill="#FDE047"/>
+          <defs>
+            <linearGradient id="owlGrad" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#3B82F6"/>
+              <stop offset="1" stop-color="#6366F1"/>
+            </linearGradient>
+          </defs>
+        </svg>
       </div>
-
-      <div class="family-hud" id="familyHud">
-        <div class="hud-pill streak-team" title="Racha familiar: se mantiene cuando los 4 completan su sesión diaria">
-          🔥 Racha Equipo: <strong id="teamStreak">0</strong> días
-        </div>
-        <div class="hud-pill shield-pill" title="Escudos disponibles para salvar la racha familiar">
-          🛡️ Escudos: <strong id="teamShields">1</strong>
-        </div>
-        <div class="hud-pill sync-pill" id="syncStatus">🟡 Local</div>
-        <button class="btn-icon" onclick="openAdminModal()" title="Panel Administrador">⚙️</button>
-      </div>
-    </header>
-
-    <!-- PANTALLA 1: SELECTOR DE PERFILES -->
-    <main id="screenProfiles" class="screen active">
-      <section class="hero-welcome">
-        <h2>¿Quién va a entrenar hoy?</h2>
-        <p>Cada perfil tiene misiones, velocidad y temas adaptados a su nivel.</p>
-      </section>
-
-      <div class="profiles-grid" id="profilesGrid"></div>
-
-      <section class="today-status-bar">
-        <h3>Estado de la misión familiar hoy</h3>
-        <div class="daily-check-row" id="dailyCheckRow"></div>
-      </section>
-    </main>
-
-    <!-- PANTALLA 2: TABLERO DEL JUGADOR -->
-    <main id="screenDashboard" class="screen">
-      <div class="dash-header">
-        <button class="btn-secondary" onclick="goHome()">← Cambiar perfil</button>
-        <div class="user-banner" id="userBanner"></div>
-        <div class="user-stats">
-          <span class="stat-badge">⚡ <strong id="userXp">0</strong> XP</span>
-          <span class="stat-badge">🔥 <strong id="userStreak">0</strong> días</span>
-        </div>
-      </div>
-
-      <!-- PERSONALIZACIÓN DE INTERESES EN VIVO -->
-      <section class="card interests-box">
-        <div class="card-header-row">
-          <h3>🎯 Tus intereses activos (personalizan las preguntas)</h3>
-          <button class="btn-small" onclick="toggleAddInterest()">+ Agregar tema</button>
-        </div>
-        <div class="chips-container" id="interestChips"></div>
-        <div id="addInterestForm" class="inline-form hidden">
-          <input type="text" id="newInterestInput" placeholder="Ej: Naruto, Minecraft, Marvel, Fútbol..." />
-          <button class="btn-primary btn-small" onclick="addUserInterest()">Guardar</button>
-        </div>
-      </section>
-
-      <!-- MODOS DE ENTRENAMIENTO -->
-      <section class="modes-grid" id="modesGrid"></section>
-
-      <!-- MÓDULO ESCOLAR (ESPECIALMENTE VISIBLE PARA 6 AÑOS O SI HAY TEMAS) -->
-      <section class="card school-section" id="schoolSection">
-        <div class="card-header-row">
-          <div>
-            <h3>🎒 Misiones Escolares</h3>
-            <p class="muted">Temas cargados desde el panel Admin para repasar jugando</p>
-          </div>
-        </div>
-        <div class="school-cards-grid" id="schoolCardsGrid"></div>
-      </section>
-    </main>
-
-    <!-- PANTALLA 3: ZONA DE LECCIÓN INTERACTIVA -->
-    <main id="screenLesson" class="screen">
-      <div class="lesson-top">
-        <button class="btn-secondary" onclick="exitLesson()">✕ Salir</button>
-        <div class="progress-track">
-          <div class="progress-fill" id="lessonProgress"></div>
-        </div>
-        <span class="lesson-counter" id="lessonCounter">1 / 6</span>
-      </div>
-
-      <div class="lesson-stage" id="lessonStage"></div>
-
-      <div class="lesson-feedback hidden" id="lessonFeedback">
-        <div class="feedback-content">
-          <strong id="feedbackTitle"></strong>
-          <p id="feedbackDetail"></p>
-        </div>
-        <button class="btn-primary" id="btnNextQuestion" onclick="nextQuestion()">Continuar →</button>
-      </div>
-    </main>
-
-    <!-- MODAL PIN DE PERFIL -->
-    <div class="modal hidden" id="pinModal">
-      <div class="modal-card">
-        <h3 id="pinModalTitle">Ingresa tu PIN</h3>
-        <p class="muted">4 dígitos de acceso rápido</p>
-        <input type="password" id="pinInput" maxlength="4" inputmode="numeric" placeholder="••••" />
-        <p class="error-text hidden" id="pinError">PIN incorrecto. Intenta de nuevo.</p>
-        <div class="modal-actions">
-          <button class="btn-secondary" onclick="closeModal('pinModal')">Cancelar</button>
-          <button class="btn-primary" onclick="confirmProfilePin()">Entrar</button>
-        </div>
+      <div>
+        <h1>GUALINGO</h1>
+        <p>Aventura de Inglés Familiar</p>
       </div>
     </div>
 
-    <!-- MODAL PANEL ADMIN -->
-    <div class="modal hidden" id="adminModal">
-      <div class="modal-card modal-wide">
-        <div class="card-header-row">
-          <h3>⚙️ Panel Administrador GUALINGO</h3>
-          <button class="btn-secondary btn-small" onclick="closeModal('adminModal')">Cerrar</button>
+    <div class="status-pills">
+      <div class="pill pill-streak" title="Días seguidos entrenando en equipo">
+        <span class="pill-icon">🔥</span>
+        <span>Racha Equipo: <strong id="teamStreakVal">0 días</strong></span>
+      </div>
+      <div class="pill pill-shield" title="Escudos de rescate familiar">
+        <span class="pill-icon">🛡️</span>
+        <span>Escudos: <strong id="shieldsVal">1</strong></span>
+      </div>
+      <div id="syncBadge" class="pill pill-sync offline">
+        <span class="dot"></span>
+        <span id="syncText">Conectando...</span>
+      </div>
+      <button class="btn-icon-gear" onclick="openAdminAuth()" title="Panel Administrador">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+      </button>
+    </div>
+  </header>
+
+  <!-- CONTENEDOR PRINCIPAL -->
+  <main class="container">
+    <!-- VISTA 1: INICIO / SELECCIÓN DE PERFIL -->
+    <section id="homeView" class="view active">
+      <div class="hero-header">
+        <h2>¿Quién va a entrenar hoy?</h2>
+        <p>Cada perfil adapta sus misiones, velocidad de voz y temas favoritos.</p>
+      </div>
+
+      <div id="profilesGrid" class="profiles-grid"></div>
+
+      <div class="family-board">
+        <div class="board-title">
+          <span>🏆 Estado de la misión familiar hoy</span>
+          <span id="todayDateLabel" class="date-chip"></span>
+        </div>
+        <div id="dailySummaryGrid" class="daily-summary-grid"></div>
+      </div>
+    </section>
+
+    <!-- VISTA 2: MENÚ DEL PERFIL -->
+    <section id="dashboardView" class="view">
+      <div class="dash-nav">
+        <button class="btn-back" onclick="goHome()">← Cambiar perfil</button>
+        <div id="dashProfileHeader" class="dash-profile-pill"></div>
+      </div>
+
+      <div id="missionsContainer" class="missions-grid"></div>
+    </section>
+
+    <!-- VISTA 3: JUEGO / LECCIÓN ACTIVA -->
+    <section id="lessonView" class="view">
+      <div class="lesson-topbar">
+        <button class="btn-exit" onclick="exitLesson()">✕ Salir</button>
+        <div class="progress-wrapper">
+          <div class="progress-track">
+            <div id="lessonProgressBar" class="progress-fill"></div>
+          </div>
+          <span id="lessonCounter" class="progress-text">1 / 5</span>
+        </div>
+      </div>
+
+      <div id="questionCard" class="question-card">
+        <div class="q-meta">
+          <span id="qTopicBadge" class="topic-badge">Tema</span>
+          <span id="qModeBadge" class="mode-badge">Modo</span>
         </div>
 
-        <!-- LOGIN ADMIN -->
-        <div id="adminLoginBox">
-          <p class="muted">Ingresa el PIN de Administrador (por defecto: <strong>0000</strong>)</p>
-          <div class="inline-form">
-            <input type="password" id="adminPinInput" maxlength="4" inputmode="numeric" placeholder="PIN Admin" />
-            <button class="btn-primary" onclick="unlockAdmin()">Desbloquear</button>
-          </div>
-          <p class="error-text hidden" id="adminPinError">PIN de administrador incorrecto.</p>
+        <h3 id="qPromptText" class="q-prompt">Pregunta</h3>
+
+        <!-- Caja de Audio / Pronunciación -->
+        <div id="audioBox" class="audio-box hidden">
+          <button class="btn-audio-main" onclick="speakCurrentPhrase(1.0)">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.3">
+              <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+              <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+              <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+            </svg>
+            <span>Escuchar frase</span>
+          </button>
+          <button class="btn-audio-slow" onclick="speakCurrentPhrase(0.68)" title="Escuchar más despacio">
+            🐢 Lento
+          </button>
         </div>
 
-        <!-- CONTENIDO ADMIN -->
-        <div id="adminContentBox" class="hidden">
-          <div class="admin-tabs">
-            <button class="tab-btn active" onclick="switchAdminTab('tabProfiles', this)">👥 Perfiles y PINs</button>
-            <button class="tab-btn" onclick="switchAdminTab('tabSchool', this)">🎒 Temas Escolares (6 años)</button>
-            <button class="tab-btn" onclick="switchAdminTab('tabSystem', this)">🔑 IA, Firebase y Rachas</button>
+        <!-- Frase visual / Subtítulo revelable -->
+        <div id="englishPhraseBox" class="english-phrase-box hidden"></div>
+
+        <!-- BARRA DE AYUDA Y COMPRENSIÓN ACTIVA -->
+        <div class="help-toolbar">
+          <button id="btnRevealText" class="btn-help" onclick="toggleRevealEnglish()">
+            👁️ Ver frase en inglés
+          </button>
+          <button id="btnExplainHint" class="btn-help" onclick="showLessonHint()">
+            💡 No entiendo (Explicar)
+          </button>
+          <button id="btnAnotherExample" class="btn-help" onclick="loadSimilarQuestion()">
+            🔄 Otro ejemplo igual
+          </button>
+          <button id="btnSkipQuestion" class="btn-help btn-help-skip" onclick="skipCurrentQuestion()">
+            ⏭️ Siguiente pregunta
+          </button>
+        </div>
+
+        <!-- Panel desplegable de explicación / pista -->
+        <div id="hintPanel" class="hint-panel hidden"></div>
+
+        <!-- Opciones múltiples -->
+        <div id="optionsGrid" class="options-grid"></div>
+
+        <!-- Zona de Micrófono / Habla -->
+        <div id="speechBox" class="speech-box hidden">
+          <button id="btnMic" class="btn-mic" onclick="startSpeechRecognition()">
+            🎙️ Tocar y hablar en inglés
+          </button>
+          <p id="speechTranscript" class="speech-transcript">Presiona el micrófono y pronuncia la frase...</p>
+          <button class="btn-skip-mic" onclick="skipSpeechAsRead()">No puedo hablar ahora (Continuar)</button>
+        </div>
+
+        <!-- Retroalimentación -->
+        <div id="feedbackBanner" class="feedback-banner hidden">
+          <div class="feedback-content">
+            <strong id="feedbackTitle">¡Excelente!</strong>
+            <p id="feedbackDetail"></p>
           </div>
+          <button id="btnNextQuestion" class="btn-continue" onclick="nextQuestion()">Continuar →</button>
+        </div>
+      </div>
+    </section>
 
-          <!-- TAB 1: PERFILES -->
-          <div id="tabProfiles" class="admin-tab-panel active">
-            <div id="adminProfilesList"></div>
-            <button class="btn-primary" onclick="saveAdminProfiles()">Guardar cambios de perfiles</button>
+    <!-- VISTA 4: RESULTADOS DE LA MISIÓN -->
+    <section id="summaryView" class="view">
+      <div class="summary-card">
+        <div class="trophy-anim">🏆</div>
+        <h2 id="summaryTitle">¡Misión Completada!</h2>
+        <p id="summarySubtitle">Has sumado puntos y mantenido activa tu racha.</p>
+        <div class="stats-row">
+          <div class="stat-box">
+            <span class="stat-num" id="sumXp">+50 XP</span>
+            <span class="stat-lbl">Experiencia</span>
           </div>
-
-          <!-- TAB 2: TEMAS ESCOLARES -->
-          <div id="tabSchool" class="admin-tab-panel">
-            <h4>Agregar nuevo tema escolar (para perfil de 6 años)</h4>
-            <div class="form-grid">
-              <input type="text" id="schoolSubject" placeholder="Materia (ej: Matemáticas, Ciencias, Entorno)" />
-              <input type="text" id="schoolTopic" placeholder="Tema (ej: Sumas hasta 10, Partes de la planta)" />
-              <select id="schoolTheme">
-                <option value="Mario Bros">🍄 Estilo Mario Bros</option>
-                <option value="Ben 10">⌚ Estilo Ben 10</option>
-                <option value="Spider-Man">🕷️ Estilo Spider-Man</option>
-                <option value="Bob Esponja">🧽 Estilo Bob Esponja</option>
-              </select>
-            </div>
-            <textarea id="schoolRawItems" rows="4" placeholder="Escribe 1 ítem por línea con formato: Pregunta o palabra | Respuesta correcta | Opciones separadas por coma&#10;Ejemplo:&#10;¿Cuánto es 2 + 3? | 5 | 4, 5, 6&#10;¿Qué necesita una planta para vivir? | Agua y sol | Dulces, Agua y sol, Juguetes"></textarea>
-            <div class="inline-form">
-              <button class="btn-primary" onclick="addSchoolModule()">+ Publicar Tema Escolar</button>
-              <button class="btn-secondary" onclick="generateSchoolModuleWithAI()">✨ Generar tarjetas con IA según el tema</button>
-            </div>
-            <hr />
-            <h4>Temas escolares activos</h4>
-            <div id="adminSchoolList"></div>
+          <div class="stat-box">
+            <span class="stat-num" id="sumAcc">100%</span>
+            <span class="stat-lbl">Precisión</span>
           </div>
-
-          <!-- TAB 3: SISTEMA Y IA -->
-          <div id="tabSystem" class="admin-tab-panel">
-            <label><strong>Gemini API Key (Google AI Studio):</strong></label>
-            <input type="password" id="adminGeminiKey" placeholder="AIzaSy..." />
-            <p class="muted">Se guarda en Firebase para que funcione en todos tus dispositivos sin reconfigurar.</p>
-
-            <label><strong>Nuevo PIN de Administrador (4 dígitos):</strong></label>
-            <input type="text" id="adminNewPin" maxlength="4" placeholder="0000" />
-
-            <div class="inline-form" style="margin-top:12px;">
-              <button class="btn-secondary" onclick="adjustTeamStreak(1)">+1 Día Racha Equipo</button>
-              <button class="btn-secondary" onclick="adjustTeamShields(1)">+1 Escudo Rescate</button>
-              <button class="btn-secondary" onclick="exportBackupJSON()">⬇️ Respaldo JSON</button>
-            </div>
-
-            <div style="margin-top:16px;">
-              <button class="btn-primary" onclick="saveSystemSettings()">Guardar Configuración del Sistema</button>
-            </div>
+          <div class="stat-box">
+            <span class="stat-num" id="sumStreak">1 día</span>
+            <span class="stat-lbl">Racha Personal</span>
           </div>
         </div>
+        <button class="btn-primary-lg" onclick="openProfileDashboard(currentProfile.id)">Volver a mis misiones</button>
+      </div>
+    </section>
+  </main>
+
+  <!-- MODAL DE PIN -->
+  <div id="pinModal" class="modal-backdrop hidden">
+    <div class="modal-card modal-sm">
+      <h3 id="pinModalTitle">Ingresa tu PIN</h3>
+      <p id="pinModalSubtitle">4 dígitos de seguridad</p>
+      <input type="password" id="pinInput" maxlength="4" inputmode="numeric" placeholder="••••" class="pin-input" />
+      <p id="pinError" class="error-text hidden">PIN incorrecto. Intenta de nuevo.</p>
+      <div class="modal-actions">
+        <button class="btn-secondary" onclick="closePinModal()">Cancelar</button>
+        <button class="btn-primary" onclick="confirmPin()">Entrar</button>
       </div>
     </div>
   </div>
 
-  <!-- Firebase SDK (Compat v10 para uso directo sin bundler en GitHub Pages) -->
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
-  <script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore-compat.js"></script>
+  <!-- MODAL PANEL ADMINISTRADOR -->
+  <div id="adminModal" class="modal-backdrop hidden">
+    <div class="modal-card modal-lg">
+      <div class="modal-header">
+        <h3>⚙️ Panel Administrador GUALINGO</h3>
+        <button class="btn-secondary" onclick="closeAdminModal()">Cerrar</button>
+      </div>
+
+      <div class="admin-tabs">
+        <button class="tab-btn active" onclick="switchAdminTab('profiles', this)">👥 Perfiles y PINs</button>
+        <button class="tab-btn" onclick="switchAdminTab('school', this)">🎒 Temas Escolares (6 años)</button>
+        <button class="tab-btn" onclick="switchAdminTab('system', this)">🔑 IA, Firebase y Rachas</button>
+      </div>
+
+      <!-- TAB 1: PERFILES -->
+      <div id="tab-profiles" class="admin-tab-content active">
+        <div id="adminProfilesForm" class="admin-profiles-list"></div>
+        <button class="btn-primary" onclick="saveAdminProfiles()">Guardar cambios de perfiles</button>
+      </div>
+
+      <!-- TAB 2: TEMAS ESCOLARES -->
+      <div id="tab-school" class="admin-tab-content">
+        <p class="helper-text">Agrega temas vistos en clase (ej. Colores, Animales, Útiles escolares). La IA creará juegos para el perfil de 6 años basados en estos temas.</p>
+        <div class="school-add-row">
+          <input type="text" id="newSchoolTopic" placeholder="Ej. Classroom Objects (Pencil, Book, Eraser)" />
+          <button class="btn-primary" onclick="addSchoolTopic()">+ Agregar tema</button>
+        </div>
+        <ul id="schoolTopicsList" class="school-topics-list"></ul>
+      </div>
+
+      <!-- TAB 3: SISTEMA E IA -->
+      <div id="tab-system" class="admin-tab-content">
+        <label class="form-label">Gemini API Key (Google AI Studio):</label>
+        <div class="api-row">
+          <input type="password" id="adminGeminiKey" placeholder="AIzaSy..." />
+          <button class="btn-secondary" onclick="testGeminiConnection()">Probar conexión IA</button>
+        </div>
+        <p id="geminiTestResult" class="helper-text">Se guarda en Firebase para funcionar en todos tus dispositivos.</p>
+
+        <label class="form-label">Nuevo PIN de Administrador (4 dígitos):</label>
+        <input type="text" id="adminNewPin" maxlength="4" inputmode="numeric" />
+
+        <div class="admin-quick-tools">
+          <button class="btn-secondary" onclick="adjustTeamStreak(1)">+1 Día Racha Equipo</button>
+          <button class="btn-secondary" onclick="adjustShields(1)">+1 Escudo Rescate</button>
+          <button class="btn-secondary" onclick="exportBackupJson()">⬇️ Respaldo JSON</button>
+        </div>
+
+        <button class="btn-primary" style="margin-top: 16px;" onclick="saveSystemSettings()">Guardar Configuración del Sistema</button>
+      </div>
+    </div>
+  </div>
 
   <script src="lessons.js"></script>
   <script src="app.js"></script>

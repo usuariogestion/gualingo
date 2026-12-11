@@ -1,5 +1,5 @@
 // ============================================================
-// CONFIGURACIÓN DE FIREBASE (Pega aquí tus credenciales web)
+// CONFIGURACIÓN DE FIREBASE (Conectado a proyecto gualingo)
 // ============================================================
 const firebaseConfig = {
   apiKey: "AIzaSyD2gbHn7a8iif_T9GylPAH8F0fcp1pYz6E",
@@ -11,764 +11,913 @@ const firebaseConfig = {
 };
 
 let db = null;
-let isFirebaseReady = false;
-let appState = JSON.parse(localStorage.getItem("gualingo_state")) || structuredClone(DEFAULT_DATA);
+try {
+  firebase.initializeApp(firebaseConfig);
+  db = firebase.firestore();
+} catch (e) {
+  console.warn("Firebase init warning:", e);
+}
 
-let currentUser = null;
-let pendingProfile = null;
-let currentLesson = [];
-let qIndex = 0;
-let sessionScore = 0;
-let selectedTokens = [];
+// ============================================================
+// AVATARES SVG ELABORADOS POR PERFIL
+// ============================================================
+const AVATAR_SVGS = {
+  kid6: `<svg viewBox="0 0 64 64" width="52" height="52"><circle cx="32" cy="32" r="28" fill="#FEE2E2"/><path d="M14 34C14 20 22 14 32 14C42 14 50 20 50 34H14Z" fill="#EF4444"/><circle cx="24" cy="24" r="4" fill="#FFF"/><circle cx="39" cy="22" r="3.5" fill="#FFF"/><circle cx="32" cy="29" r="3" fill="#FFF"/><rect x="24" y="34" width="16" height="15" rx="6" fill="#FDE68A"/><circle cx="29" cy="40" r="1.8" fill="#1E293B"/><circle cx="35" cy="40" r="1.8" fill="#1E293B"/></svg>`,
+  teen12: `<svg viewBox="0 0 64 64" width="52" height="52"><circle cx="32" cy="32" r="28" fill="#F3E8FF"/><path d="M42 14L48 20L35 33L29 27L42 14Z" fill="#A855F7"/><path d="M25 26C19 26 15 31 15 38C15 45 20 50 27 50C34 50 39 45 39 39L25 26Z" fill="#EC4899"/><circle cx="25" cy="39" r="4" fill="#FFF"/></svg>`,
+  adult39: `<svg viewBox="0 0 64 64" width="52" height="52"><circle cx="32" cy="32" r="28" fill="#FEF3C7"/><path d="M35 12L19 34H31L28 52L45 29H33L35 12Z" fill="#F59E0B" stroke="#D97706" stroke-width="2" stroke-linejoin="round"/></svg>`,
+  adult41: `<svg viewBox="0 0 64 64" width="52" height="52"><circle cx="32" cy="32" r="28" fill="#DBEAFE"/><path d="M32 13L47 19V31C47 41 40.5 48.5 32 52C23.5 48.5 17 41 17 31V19L32 13Z" fill="#2563EB"/><path d="M32 18L42 22V31C42 38 37.5 43.5 32 46.5V18Z" fill="#60A5FA"/></svg>`
+};
+
+// ============================================================
+// ESTADO GLOBAL Y VALORES POR DEFECTO
+// ============================================================
+const DEFAULT_STATE = {
+  adminPin: "0000",
+  geminiApiKey: "",
+  teamStreak: 0,
+  shields: 1,
+  lastTeamDate: "",
+  schoolTopics: ["Colors & Numbers", "Animals & Pets", "Family Members"],
+  profiles: [
+    {
+      id: "kid6",
+      name: "Daniel",
+      age: 6,
+      pin: "1111",
+      accent: "#ef4444",
+      softBg: "#fee2e2",
+      focus: "Nivel Inicial • Visual y Audio",
+      xp: 0,
+      streak: 0,
+      lastPlayedDate: "",
+      mistakes: []
+    },
+    {
+      id: "teen12",
+      name: "Doménica",
+      age: 12,
+      pin: "2222",
+      accent: "#8b5cf6",
+      softBg: "#f3e8ff",
+      focus: "Nivel Básico • Música y Anime",
+      xp: 0,
+      streak: 0,
+      lastPlayedDate: "",
+      mistakes: []
+    },
+    {
+      id: "adult39",
+      name: "Papá",
+      age: 39,
+      pin: "3333",
+      accent: "#d97706",
+      softBg: "#fef3c7",
+      focus: "Conversación • Series y Pelis",
+      xp: 0,
+      streak: 0,
+      lastPlayedDate: "",
+      mistakes: []
+    },
+    {
+      id: "adult41",
+      name: "Mamá",
+      age: 41,
+      pin: "4444",
+      accent: "#2563eb",
+      softBg: "#dbeafe",
+      focus: "Conversación • Oído y Fluidez",
+      xp: 0,
+      streak: 0,
+      lastPlayedDate: "",
+      mistakes: []
+    }
+  ]
+};
+
+let appState = JSON.parse(JSON.stringify(DEFAULT_STATE));
+let currentProfile = null;
+let pendingPinTarget = null;
+let activeQuestions = [];
+let currentQIndex = 0;
+let sessionCorrect = 0;
+let sessionXp = 0;
+let textRevealed = false;
+
+// ============================================================
+// EFECTOS DE SONIDO SUAVES (WEB AUDIO API SIN ARCHIVOS EXTERNOS)
+// ============================================================
+function playTone(type) {
+  try {
+    const ctx = new (window.AudioContext || window.webkitAudioContext)();
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    if (type === "success") {
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(523.25, ctx.currentTime); // Do
+      osc.frequency.setValueAtTime(659.25, ctx.currentTime + 0.1); // Mi
+      gain.gain.setValueAtTime(0.15, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.35);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.35);
+    } else if (type === "error") {
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(240, ctx.currentTime);
+      osc.frequency.linearRampToValueAtTime(180, ctx.currentTime + 0.25);
+      gain.gain.setValueAtTime(0.15, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.28);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.28);
+    }
+  } catch (e) {}
+}
 
 // ============================================================
 // INICIALIZACIÓN Y SINCRONIZACIÓN CON FIRESTORE
 // ============================================================
+function getTodayStr() {
+  return new Date().toISOString().split("T")[0];
+}
+
 async function initApp() {
-  try {
-    if (firebaseConfig.apiKey !== "TU_FIREBASE_API_KEY") {
-      firebase.initializeApp(firebaseConfig);
-      db = firebase.firestore();
-      isFirebaseReady = true;
-      await syncFromFirestore();
-      setSyncBadge("🟢 Firebase Conectado");
-    } else {
-      setSyncBadge("🟡 Modo Local (Falta Firebase)");
-    }
-  } catch (err) {
-    console.warn("Firebase fallback local:", err);
-    setSyncBadge("🟠 Offline / Local");
+  document.getElementById("todayDateLabel").textContent = getTodayStr();
+  const cached = localStorage.getItem("gualingo_state_v2");
+  if (cached) {
+    try {
+      appState = { ...DEFAULT_STATE, ...JSON.parse(cached) };
+    } catch (e) {}
   }
+  renderHome();
 
-  checkDailyStreaksIntegrity();
-  renderProfiles();
-  renderFamilyHud();
-}
+  if (db) {
+    try {
+      const docRef = db.collection("gualingo").doc("family_state");
+      const snap = await docRef.get();
+      if (snap.exists) {
+        const cloudData = snap.data();
+        appState = { ...DEFAULT_STATE, ...cloudData };
+        localStorage.setItem("gualingo_state_v2", JSON.stringify(appState));
+      } else {
+        await docRef.set(appState);
+      }
+      setSyncStatus(true);
+      renderHome();
 
-function setSyncBadge(text) {
-  const el = document.getElementById("syncStatus");
-  if (el) el.textContent = text;
-}
-
-async function syncFromFirestore() {
-  if (!isFirebaseReady) return;
-  const docRef = db.collection("gualingo").doc("main_state");
-  const snap = await docRef.get();
-  if (snap.exists) {
-    appState = { ...structuredClone(DEFAULT_DATA), ...snap.data() };
-    localStorage.setItem("gualingo_state", JSON.stringify(appState));
+      docRef.onSnapshot((doc) => {
+        if (doc.exists) {
+          appState = { ...DEFAULT_STATE, ...doc.data() };
+          localStorage.setItem("gualingo_state_v2", JSON.stringify(appState));
+          setSyncStatus(true);
+          if (document.getElementById("homeView").classList.contains("active")) {
+            renderHome();
+          }
+        }
+      });
+    } catch (err) {
+      console.error("Error conectando Firestore:", err);
+      setSyncStatus(false);
+    }
   } else {
-    await saveState();
+    setSyncStatus(false);
+  }
+}
+
+function setSyncStatus(online) {
+  const badge = document.getElementById("syncBadge");
+  const text = document.getElementById("syncText");
+  if (online) {
+    badge.classList.remove("offline");
+    text.textContent = "Guardado en nube";
+  } else {
+    badge.classList.add("offline");
+    text.textContent = "Modo local";
   }
 }
 
 async function saveState() {
-  localStorage.setItem("gualingo_state", JSON.stringify(appState));
-  if (isFirebaseReady) {
+  localStorage.setItem("gualingo_state_v2", JSON.stringify(appState));
+  if (db) {
     try {
-      await db.collection("gualingo").doc("main_state").set(appState);
-      setSyncBadge("🟢 Guardado en nube");
+      await db.collection("gualingo").doc("family_state").set(appState);
+      setSyncStatus(true);
     } catch (e) {
-      setSyncBadge("🟠 Error al sincronizar");
+      console.error("Error guardando en nube:", e);
+      setSyncStatus(false);
     }
   }
 }
 
-function todayISO() {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function yesterdayISO() {
-  const d = new Date();
-  d.setDate(d.getDate() - 1);
-  return d.toISOString().slice(0, 10);
-}
-
-function checkDailyStreaksIntegrity() {
-  const today = todayISO();
-  const yesterday = yesterdayISO();
-  appState.profiles.forEach(p => {
-    if (p.lastDoneDate && p.lastDoneDate !== today && p.lastDoneDate !== yesterday) {
-      p.streak = 0;
-    }
-  });
-}
-
 // ============================================================
-// RENDER DE PANTALLA PRINCIPAL Y PERFILES
+// NAVEGACIÓN Y RENDER DE PANTALLA PRINCIPAL
 // ============================================================
-function renderFamilyHud() {
-  document.getElementById("teamStreak").textContent = appState.config.teamStreak || 0;
-  document.getElementById("teamShields").textContent = appState.config.teamShields ?? 1;
+function switchView(viewId) {
+  document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
+  document.getElementById(viewId).classList.add("active");
 }
 
-function renderProfiles() {
+function goHome() {
+  currentProfile = null;
+  renderHome();
+  switchView("homeView");
+}
+
+function renderHome() {
+  document.getElementById("teamStreakVal").textContent = `${appState.teamStreak} días`;
+  document.getElementById("shieldsVal").textContent = appState.shields;
+
   const grid = document.getElementById("profilesGrid");
-  const dailyRow = document.getElementById("dailyCheckRow");
-  const today = todayISO();
-
+  const summary = document.getElementById("dailySummaryGrid");
   grid.innerHTML = "";
-  dailyRow.innerHTML = "";
+  summary.innerHTML = "";
+  const today = getTodayStr();
 
-  appState.profiles.forEach(profile => {
-    const doneToday = profile.lastDoneDate === today;
-    const levelLabel =
-      profile.age <= 7 ? "Nivel Inicial • Visual y Audio" :
-      profile.age <= 14 ? "Nivel Básico • Retos & Frases" :
-      "Nivel Conversación • Oído & Habla";
-
+  appState.profiles.forEach((p) => {
+    const svgIcon = AVATAR_SVGS[p.id] || AVATAR_SVGS.adult41;
     const card = document.createElement("div");
     card.className = "profile-card";
-    card.onclick = () => promptProfilePin(profile);
+    card.style.setProperty("--card-accent", p.accent || "#2563eb");
+    card.style.setProperty("--card-soft", p.softBg || "#eff6ff");
+    card.onclick = () => requestProfilePin(p);
     card.innerHTML = `
-      <span class="profile-avatar">${profile.avatar}</span>
-      <h3>${profile.name}</h3>
-      <span class="profile-age-tag">${profile.age} años</span>
-      <div class="profile-meta">${levelLabel}</div>
-      <div class="profile-meta" style="margin-top:8px;">🔥 ${profile.streak} días • ⚡ ${profile.xp} XP</div>
+      <div class="avatar-circle">${svgIcon}</div>
+      <h3>${p.name}</h3>
+      <span class="age-pill">${p.age} años</span>
+      <p class="profile-focus">${p.focus}</p>
+      <div class="profile-stats">
+        <span>🔥 ${p.streak} días</span>
+        <span>⚡ ${p.xp} XP</span>
+      </div>
     `;
     grid.appendChild(card);
 
+    const doneToday = p.lastPlayedDate === today;
     const chip = document.createElement("div");
-    chip.className = `daily-chip ${doneToday ? "done" : ""}`;
-    chip.innerHTML = `<span>${profile.avatar} ${profile.name}</span><span>${doneToday ? "✅ Listo" : "⏳ Pendiente"}</span>`;
-    dailyRow.appendChild(chip);
+    chip.className = `summary-chip ${doneToday ? "done" : ""}`;
+    chip.innerHTML = `
+      <span>${p.name}</span>
+      <span>${doneToday ? "✅ Completado" : "⏳ Pendiente"}</span>
+    `;
+    summary.appendChild(chip);
   });
 }
 
-function promptProfilePin(profile) {
-  pendingProfile = profile;
-  document.getElementById("pinModalTitle").textContent = `${profile.avatar} Hola, ${profile.name}`;
+// ============================================================
+// CONTROL DE PIN
+// ============================================================
+function requestProfilePin(profile) {
+  pendingPinTarget = { type: "profile", data: profile };
+  document.getElementById("pinModalTitle").textContent = `Hola, ${profile.name}`;
+  document.getElementById("pinModalSubtitle").textContent = "Ingresa tu PIN de 4 dígitos";
   document.getElementById("pinInput").value = "";
   document.getElementById("pinError").classList.add("hidden");
   document.getElementById("pinModal").classList.remove("hidden");
   setTimeout(() => document.getElementById("pinInput").focus(), 100);
 }
 
-function confirmProfilePin() {
+function openAdminAuth() {
+  pendingPinTarget = { type: "admin" };
+  document.getElementById("pinModalTitle").textContent = "Acceso Administrador";
+  document.getElementById("pinModalSubtitle").textContent = "Ingresa el PIN de configuración";
+  document.getElementById("pinInput").value = "";
+  document.getElementById("pinError").classList.add("hidden");
+  document.getElementById("pinModal").classList.remove("hidden");
+  setTimeout(() => document.getElementById("pinInput").focus(), 100);
+}
+
+function closePinModal() {
+  document.getElementById("pinModal").classList.add("hidden");
+  pendingPinTarget = null;
+}
+
+function confirmPin() {
   const val = document.getElementById("pinInput").value.trim();
-  if (val === pendingProfile.pin) {
-    currentUser = pendingProfile;
-    closeModal("pinModal");
-    openDashboard();
-  } else {
-    document.getElementById("pinError").classList.remove("hidden");
-  }
-}
+  if (!pendingPinTarget) return;
 
-function closeModal(id) {
-  document.getElementById(id).classList.add("hidden");
-}
-
-function goHome() {
-  currentUser = null;
-  switchScreen("screenProfiles");
-  renderProfiles();
-  renderFamilyHud();
-}
-
-function switchScreen(screenId) {
-  document.querySelectorAll(".screen").forEach(s => s.classList.remove("active"));
-  document.getElementById(screenId).classList.add("active");
-}
-
-// ============================================================
-// TABLERO PERSONALIZADO POR EDAD
-// ============================================================
-function openDashboard() {
-  switchScreen("screenDashboard");
-  document.getElementById("userBanner").textContent = `${currentUser.avatar} ${currentUser.name}`;
-  document.getElementById("userXp").textContent = currentUser.xp;
-  document.getElementById("userStreak").textContent = currentUser.streak;
-
-  renderInterests();
-  renderModes();
-  renderSchoolModules();
-}
-
-function renderInterests() {
-  const box = document.getElementById("interestChips");
-  box.innerHTML = "";
-  currentUser.interests.forEach((item, idx) => {
-    const span = document.createElement("span");
-    span.className = "interest-chip";
-    span.innerHTML = `${item} <button onclick="removeUserInterest(${idx})" title="Quitar">×</button>`;
-    box.appendChild(span);
-  });
-}
-
-function toggleAddInterest() {
-  document.getElementById("addInterestForm").classList.toggle("hidden");
-}
-
-async function addUserInterest() {
-  const input = document.getElementById("newInterestInput");
-  const val = input.value.trim();
-  if (!val) return;
-  currentUser.interests.push(val);
-  input.value = "";
-  document.getElementById("addInterestForm").classList.add("hidden");
-  renderInterests();
-  await saveState();
-}
-
-async function removeUserInterest(idx) {
-  currentUser.interests.splice(idx, 1);
-  renderInterests();
-  await saveState();
-}
-
-function renderModes() {
-  const grid = document.getElementById("modesGrid");
-  const isKid = currentUser.age <= 7;
-  const isTeen = currentUser.age > 7 && currentUser.age <= 14;
-
-  const modes = isKid
-    ? [
-        { id: "daily", icon: "🎮", title: "Aventura Diaria (3 min)", desc: "Palabras con sonido e imágenes de tus héroes favoritos." },
-        { id: "ai", icon: "✨", title: "Misión Mágica con IA", desc: "Juego nuevo creado al instante con Mario, Ben 10, Spider-Man o Bob Esponja." },
-        { id: "speak", icon: "🎤", title: "Habla como Héroe", desc: "Escucha palabras fáciles y repítelas en el micrófono." }
-      ]
-    : isTeen
-    ? [
-        { id: "daily", icon: "⚡", title: "Entrenamiento Diario (5 min)", desc: "Frases, oído y armado de oraciones con música y anime." },
-        { id: "ai", icon: "🤖", title: "Reto Infinito IA", desc: "Diálogos y preguntas personalizadas según tus intereses actuales." },
-        { id: "review", icon: "🧠", title: "Repaso de Errores", desc: "Refuerza justo las palabras que fallaste antes." }
-      ]
-    : [
-        { id: "daily", icon: "🎧", title: "Sesión Oído y Habla (8 min)", desc: "Shadowing, expresiones reales y comprensión auditiva." },
-        { id: "ai", icon: "🎬", title: "Escena con IA (Series)", desc: "Practica conversación inspirada en Stranger Things, GoT o Avengers." },
-        { id: "review", icon: "🔁", title: "Cola de Memoria Activa", desc: "Repaso inteligente de expresiones difíciles." }
-      ];
-
-  grid.innerHTML = modes
-    .map(
-      m => `
-      <div class="mode-card" onclick="startMode('${m.id}')">
-        <span class="mode-icon">${m.icon}</span>
-        <h4>${m.title}</h4>
-        <p>${m.desc}</p>
-      </div>`
-    )
-    .join("");
-}
-
-function renderSchoolModules() {
-  const section = document.getElementById("schoolSection");
-  const grid = document.getElementById("schoolCardsGrid");
-  // Visible siempre para 6 años o si existen módulos cargados
-  section.classList.toggle("hidden", currentUser.age > 8 && appState.schoolModules.length === 0);
-
-  grid.innerHTML = appState.schoolModules
-    .map(
-      mod => `
-      <div class="school-item-card" onclick="startSchoolModule('${mod.id}')">
-        <strong>${mod.subject}</strong>
-        <h4 style="margin:6px 0;">${mod.topic}</h4>
-        <span class="muted">Tema: ${mod.theme} • ${mod.items.length} retos</span>
-      </div>`
-    )
-    .join("");
-}
-
-// ============================================================
-// MOTOR DE LECCIONES (HÍBRIDO LOCAL + GEMINI IA)
-// ============================================================
-async function startMode(modeId) {
-  if (modeId === "ai") {
-    await startAILesson();
-    return;
-  }
-
-  if (modeId === "review" && currentUser.weakTopics && currentUser.weakTopics.length > 0) {
-    currentLesson = [...currentUser.weakTopics];
-  } else {
-    const bank = BUILTIN_LESSONS[currentUser.level] || BUILTIN_LESSONS.conversacion;
-    currentLesson = structuredClone(bank);
-    if (modeId === "speak") {
-      currentLesson = currentLesson.filter(q => q.type === "speak").concat(currentLesson.slice(0, 2));
+  if (pendingPinTarget.type === "admin") {
+    if (val === appState.adminPin) {
+      closePinModal();
+      openAdminModal();
+    } else {
+      document.getElementById("pinError").classList.remove("hidden");
+    }
+  } else if (pendingPinTarget.type === "profile") {
+    if (val === pendingPinTarget.data.pin) {
+      const targetId = pendingPinTarget.data.id;
+      closePinModal();
+      openProfileDashboard(targetId);
+    } else {
+      document.getElementById("pinError").classList.remove("hidden");
     }
   }
-
-  launchLessonPlayer();
 }
 
-function startSchoolModule(modId) {
-  const mod = appState.schoolModules.find(m => m.id === modId);
-  if (!mod) return;
-  currentLesson = structuredClone(mod.items);
-  launchLessonPlayer();
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && !document.getElementById("pinModal").classList.contains("hidden")) {
+    confirmPin();
+  }
+});
+
+// ============================================================
+// DASHBOARD DE MISIONES POR PERFIL
+// ============================================================
+function openProfileDashboard(profileId) {
+  currentProfile = appState.profiles.find((p) => p.id === profileId);
+  if (!currentProfile) return;
+
+  document.getElementById("dashProfileHeader").innerHTML = `
+    <span>${currentProfile.name} (${currentProfile.age} años)</span>
+    <span>•</span>
+    <span>🔥 ${currentProfile.streak} días</span>
+    <span>•</span>
+    <span>⚡ ${currentProfile.xp} XP</span>
+  `;
+
+  const container = document.getElementById("missionsContainer");
+  const isKid = currentProfile.age <= 7;
+  const isTeen = currentProfile.age > 7 && currentProfile.age <= 15;
+
+  container.innerHTML = `
+    <div class="mission-card ai-featured">
+      <div>
+        <span class="mission-tag">✨ IA EN VIVO • GEMINI</span>
+        <h3>${isKid ? "Misión Mágica con IA" : isTeen ? "Reto Infinito Música & Anime" : "Escena Interactiva con IA"}</h3>
+        <p>${isKid ? "Genera juegos nuevos usando tus temas escolares actuales." : "Crea 5 retos inéditos personalizados a tu nivel con explicaciones paso a paso."}</p>
+      </div>
+      <button class="btn-start-mission" onclick="startMission('ai')">Iniciar Misión con IA →</button>
+    </div>
+
+    <div class="mission-card">
+      <div>
+        <span class="mission-tag">📚 PRÁCTICA GUIADA</span>
+        <h3>${isKid ? "Aventura de Palabras y Sonidos" : isTeen ? "Vocabulario de Bandas y Series" : "Entrenamiento de Oído y Frases"}</h3>
+        <p>5 ejercicios progresivos con audio lento, pista de traducción y práctica de pronunciación.</p>
+      </div>
+      <button class="btn-start-mission" onclick="startMission('local')">Entrenar Ahora →</button>
+    </div>
+
+    <div class="mission-card">
+      <div>
+        <span class="mission-tag">🧠 MEMORIA ACTIVA</span>
+        <h3>Repaso de Retos Guardados (${currentProfile.mistakes?.length || 0})</h3>
+        <p>Refuerza las preguntas que saltaste o fallaste antes hasta dominarlas por completo.</p>
+      </div>
+      <button class="btn-start-mission" onclick="startMission('review')">Repasar Pendientes →</button>
+    </div>
+  `;
+
+  switchView("dashboardView");
 }
 
-async function startAILesson() {
-  const apiKey = appState.config.geminiApiKey;
+// ============================================================
+// CONEXIÓN ROBUSTA CON GEMINI API (CON AUTO-RESPALDO DE MODELOS)
+// ============================================================
+async function callGeminiAPI(promptText) {
+  const apiKey = (appState.geminiApiKey || "").trim();
   if (!apiKey) {
-    alert("Aún no has puesto tu Gemini API Key en el Panel Admin (⚙️). Se cargará una misión del banco local.");
-    startMode("daily");
-    return;
+    throw new Error("NO_API_KEY");
   }
 
-  switchScreen("screenLesson");
-  document.getElementById("lessonStage").innerHTML = `
-    <div style="text-align:center; padding:40px 10px;">
-      <h2>✨ Creando misión personalizada con IA...</h2>
-      <p class="muted">Adaptando nivel (${currentUser.age} años) e intereses: ${currentUser.interests.join(", ")}</p>
-    </div>`;
+  // Orden de modelos estables activos en 2026
+  const models = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash"];
+  let lastError = null;
 
-  const prompt = `Genera exactamente 5 ejercicios de inglés en formato JSON puro (sin markdown) para un estudiante de ${currentUser.age} años (nivel: ${currentUser.level}) cuyos intereses son: ${currentUser.interests.join(", ")}.
-Reglas pedagógicas:
-- Si tiene 6 años: palabras sueltas muy simples, emojis en las opciones, consignas en español corto, tipo "choice" o "speak".
-- Si tiene 12 años: inglés escolar básico A1-A2 con temática otaku/música, mezcla "choice", "order" y "speak".
-- Si tiene 39 o 41 años: enfoque en escuchar y hablar (expresiones naturales de series como Stranger Things, Game of Thrones, Avengers), mezcla "choice", "order" y "speak".
-
-Formato JSON exacto requerido (array de 5 objetos):
-[
-  {
-    "type": "choice",
-    "badge": "Tema",
-    "prompt": "Pregunta en español",
-    "speakText": "Frase o palabra en inglés para pronunciar",
-    "options": ["Opción 1", "Opción 2", "Opción 3", "Opción 4"],
-    "answer": "Opción 1",
-    "explanation": "Explicación breve en español"
-  }
-]`;
-
-  try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
-      {
+  for (const model of models) {
+    try {
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`;
+      const response = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { responseMimeType: "application/json" }
+          contents: [{ parts: [{ text: promptText }] }],
+          generationConfig: {
+            temperature: 0.7,
+            responseMimeType: "application/json"
+          }
         })
+      });
+
+      if (!response.ok) {
+        const errData = await response.json().catch(() => ({}));
+        lastError = `${response.status}: ${errData?.error?.message || response.statusText}`;
+        continue;
       }
-    );
-    const data = await res.json();
-    const rawText = data.candidates[0].content.parts[0].text;
-    currentLesson = JSON.parse(rawText);
-    launchLessonPlayer();
-  } catch (err) {
-    console.error("Error Gemini:", err);
-    alert("No se pudo conectar con Gemini en este momento. Cargando lección local.");
-    startMode("daily");
+
+      const data = await response.json();
+      const rawText = data?.candidates?.[0]?.content?.parts?.[0]?.text;
+      if (!rawText) continue;
+
+      const cleaned = rawText.replace(/```json/gi, "").replace(/```/g, "").trim();
+      return JSON.parse(cleaned);
+    } catch (err) {
+      lastError = err.message;
+    }
   }
+
+  throw new Error(lastError || "API_UNREACHABLE");
 }
 
-function launchLessonPlayer() {
-  qIndex = 0;
-  sessionScore = 0;
-  switchScreen("screenLesson");
-  renderQuestion();
+function buildGeminiPromptForProfile(profile, count = 5, specificTopic = "") {
+  const schoolList = (appState.schoolTopics || []).join(", ");
+  let persona = "";
+
+  if (profile.age <= 7) {
+    persona = `Niño de ${profile.age} años hispanohablante que empieza desde CERO absoluto. Usa palabras sueltas o frases de 2 a 4 palabras muy fáciles sobre estos temas escolares: ${schoolList}.`;
+  } else if (profile.age <= 15) {
+    persona = `Adolescente de ${profile.age} años con nivel escolar básico. Usa vocabulario atractivo sobre música, guitarras eléctricas, bandas de rock/pop y cultura anime.`;
+  } else {
+    persona = `Adulto de ${profile.age} años enfocado en entender y hablar inglés real. Usa diálogos y expresiones naturales inspiradas en series como Stranger Things, Game of Thrones y Avengers.`;
+  }
+
+  const topicInstruction = specificTopic ? `Enfócate específicamente en el mismo tema o estructura de: "${specificTopic}".` : "";
+
+  return `Eres un profesor experto de inglés para hispanohablantes. Genera exactamente ${count} ejercicios interactivos en formato JSON puro (un array de objetos).
+Perfil del estudiante: ${persona}
+${topicInstruction}
+
+Cada objeto del array JSON DEBE tener esta estructura exacta:
+{
+  "topic": "Tema corto • Categoría",
+  "mode": "listen_select" | "translate_es_en" | "context_en",
+  "prompt": "Instrucción clara en español para el estudiante",
+  "english": "Frase o palabra clave en inglés (siempre en inglés correcto)",
+  "options": ["Opción correcta", "Distractor 1", "Distractor 2", "Distractor 3"],
+  "correctIndex": 0,
+  "explanation": "Explicación amigable en español de por qué esa es la respuesta correcta y vocabulario clave"
 }
 
-function renderQuestion() {
-  const q = currentLesson[qIndex];
-  const stage = document.getElementById("lessonStage");
-  const fb = document.getElementById("lessonFeedback");
-  fb.classList.add("hidden");
-  fb.className = "lesson-feedback hidden";
-
-  stage.className = currentUser.age <= 7 ? "lesson-stage kid-mode" : "lesson-stage";
-
-  const pct = (qIndex / currentLesson.length) * 100;
-  document.getElementById("lessonProgress").style.width = `${pct}%`;
-  document.getElementById("lessonCounter").textContent = `${qIndex + 1} / ${currentLesson.length}`;
-
-  let html = `
-    <span class="q-badge">${q.badge || "Misión GUALINGO"}</span>
-    <div class="q-prompt">${q.prompt}</div>
-  `;
-
-  if (q.speakText) {
-    html += `<button class="audio-btn" onclick="speakEnglish('${escapeQuotes(q.speakText)}')">🔊 Escuchar pronunciación</button>`;
-  }
-
-  if (q.type === "choice") {
-    html += `<div class="options-grid">
-      ${q.options
-        .map(
-          opt => `<button class="option-btn" onclick="checkChoice(this, '${escapeQuotes(opt)}')">${opt}</button>`
-        )
-        .join("")}
-    </div>`;
-  } else if (q.type === "order") {
-    selectedTokens = [];
-    const shuffled = [...q.tokens].sort(() => Math.random() - 0.5);
-    html += `
-      <div class="answer-slots" id="answerSlots"></div>
-      <div class="word-bank" id="wordBank">
-        ${shuffled.map((t, i) => `<button class="word-token" id="tok_${i}" onclick="pickToken('${escapeQuotes(t)}', 'tok_${i}')">${t}</button>`).join("")}
-      </div>
-      <div class="inline-form">
-        <button class="btn-secondary" onclick="renderQuestion()">↺ Reiniciar orden</button>
-        <button class="btn-primary" onclick="checkOrder()">Comprobar frase</button>
-      </div>
-    `;
-  } else if (q.type === "speak") {
-    html += `
-      <div class="speak-box">
-        <p style="font-size:20px; font-weight:900; margin-top:0;">"${q.speakText}"</p>
-        <button class="mic-btn" id="micBtn" onclick="startSpeechCheck()">🎤 Presiona y habla en inglés</button>
-        <p id="speechHeard" class="muted" style="margin-top:10px;">El navegador escuchará tu pronunciación.</p>
-      </div>
-    `;
-  }
-
-  stage.innerHTML = html;
-
-  // Para 6 años, reproducir audio automáticamente al entrar a la tarjeta
-  if (currentUser.age <= 7 && q.speakText) {
-    setTimeout(() => speakEnglish(q.speakText), 250);
-  }
+Reglas:
+- Pon SIEMPRE la respuesta correcta en el índice 0 de "options" (el sistema las mezclará automáticamente).
+- Si mode es "listen_select", "english" va en inglés y las 4 "options" son posibles traducciones en español.
+- Si mode es "translate_es_en", "prompt" pide traducir una frase en español y las 4 "options" están en inglés.
+- Responde ÚNICAMENTE con el array JSON válido.`;
 }
 
-function escapeQuotes(str) {
-  return String(str).replace(/'/g, "\\'");
+function shuffleQuestionOptions(q) {
+  if (!q.options || q.options.length === 0) return q;
+  const correctText = q.options[q.correctIndex || 0];
+  const shuffled = [...q.options].sort(() => Math.random() - 0.5);
+  return {
+    ...q,
+    options: shuffled,
+    correctIndex: shuffled.indexOf(correctText)
+  };
 }
 
 // ============================================================
-// EVALUACIÓN DE RESPUESTAS Y VOZ (WEB SPEECH API)
+// EJECUCIÓN DE LECCIONES Y HERRAMIENTAS DE COMPRENSIÓN
 // ============================================================
-function speakEnglish(text) {
-  if (!("speechSynthesis" in window)) return;
-  window.speechSynthesis.cancel();
-  const utter = new SpeechSynthesisUtterance(text);
-  utter.lang = "en-US";
-  utter.rate = currentUser.age <= 7 ? 0.82 : 0.95;
-  window.speechSynthesis.speak(utter);
-}
+async function startMission(type) {
+  sessionCorrect = 0;
+  sessionXp = 0;
+  currentQIndex = 0;
 
-function checkChoice(btn, chosen) {
-  const q = currentLesson[qIndex];
-  const isCorrect = chosen.trim().toLowerCase() === q.answer.trim().toLowerCase();
-  document.querySelectorAll(".option-btn").forEach(b => (b.disabled = true));
-  btn.classList.add(isCorrect ? "correct" : "wrong");
-  handleResult(isCorrect, q);
-}
-
-function pickToken(word, btnId) {
-  const btn = document.getElementById(btnId);
-  btn.disabled = true;
-  btn.style.opacity = "0.4";
-  selectedTokens.push(word);
-  const slot = document.createElement("span");
-  slot.className = "word-token";
-  slot.textContent = word;
-  document.getElementById("answerSlots").appendChild(slot);
-}
-
-function checkOrder() {
-  const q = currentLesson[qIndex];
-  const built = selectedTokens.join(" ").trim();
-  const isCorrect = built.toLowerCase() === q.answer.trim().toLowerCase();
-  handleResult(isCorrect, q);
-}
-
-function startSpeechCheck() {
-  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-  const q = currentLesson[qIndex];
-
-  if (!SpeechRecognition) {
-    // Fallback si el navegador no soporta reconocimiento de voz
-    handleResult(true, { ...q, explanation: "Tu navegador no tiene micrófono activo, pero practicaste la lectura en voz alta." });
+  if (type === "review") {
+    const saved = currentProfile.mistakes || [];
+    if (saved.length === 0) {
+      alert("¡No tienes preguntas pendientes por repasar! Elige una misión nueva.");
+      return;
+    }
+    activeQuestions = saved.slice(0, 5).map(shuffleQuestionOptions);
+    launchLessonView();
     return;
   }
 
-  const rec = new SpeechRecognition();
-  rec.lang = "en-US";
-  rec.interimResults = false;
-  const micBtn = document.getElementById("micBtn");
-  micBtn.classList.add("listening");
-  micBtn.textContent = "🎙️ Escuchando...";
+  if (type === "ai") {
+    const btn = event?.target;
+    if (btn) btn.textContent = "⏳ Creando misión con Gemini...";
+    try {
+      const prompt = buildGeminiPromptForProfile(currentProfile, 5);
+      const generated = await callGeminiAPI(prompt);
+      if (Array.isArray(generated) && generated.length > 0) {
+        activeQuestions = generated.map(shuffleQuestionOptions);
+        launchLessonView();
+        return;
+      }
+    } catch (err) {
+      console.warn("Fallback a lección local por:", err.message);
+      if (err.message === "NO_API_KEY") {
+        alert("Aún no has guardado tu Gemini API Key en ⚙️. Cargando lección local.");
+      } else {
+        alert(`No se pudo conectar con Gemini (${err.message}). Cargando lección local.`);
+      }
+    } finally {
+      if (btn) btn.textContent = "Iniciar Misión con IA →";
+    }
+  }
 
-  rec.onresult = event => {
-    micBtn.classList.remove("listening");
-    micBtn.textContent = "🎤 Presiona y habla en inglés";
-    const transcript = event.results[0][0].transcript.toLowerCase().replace(/[.,!?]/g, "").trim();
-    document.getElementById("speechHeard").textContent = `Escuché: "${transcript}"`;
-    const target = (q.expectedSpeech || q.speakText).toLowerCase().replace(/[.,!?]/g, "").trim();
-    const isMatch = transcript.includes(target) || target.includes(transcript);
-    handleResult(isMatch, q);
-  };
-
-  rec.onerror = () => {
-    micBtn.classList.remove("listening");
-    micBtn.textContent = "🎤 Intentar de nuevo";
-  };
-
-  rec.start();
+  // Lección local
+  const bank = LOCAL_LESSONS[currentProfile.id] || LOCAL_LESSONS.adult39;
+  activeQuestions = bank.map(shuffleQuestionOptions);
+  launchLessonView();
 }
 
-function handleResult(isCorrect, q) {
-  const fb = document.getElementById("lessonFeedback");
-  fb.classList.remove("hidden");
+function launchLessonView() {
+  switchView("lessonView");
+  renderCurrentQuestion();
+}
 
-  if (isCorrect) {
-    sessionScore += 10;
-    playTone(580, 0.14);
-    fb.classList.add("ok");
-    document.getElementById("feedbackTitle").textContent = "✅ ¡Excelente!";
-    document.getElementById("feedbackDetail").textContent = q.explanation || "¡Sigue así!";
+function renderCurrentQuestion() {
+  const q = activeQuestions[currentQIndex];
+  if (!q) {
+    finishLesson();
+    return;
+  }
+
+  textRevealed = false;
+  const total = activeQuestions.length;
+  document.getElementById("lessonProgressBar").style.width = `${((currentQIndex + 1) / total) * 100}%`;
+  document.getElementById("lessonCounter").textContent = `${currentQIndex + 1} / ${total}`;
+
+  document.getElementById("qTopicBadge").textContent = q.topic || "Práctica";
+  document.getElementById("qModeBadge").textContent =
+    q.mode === "listen_select" ? "🎧 Comprensión Auditiva" :
+    q.mode === "speak" ? "🎙️ Pronunciación" : "🧩 Vocabulario y Sentido";
+
+  document.getElementById("qPromptText").textContent = q.prompt;
+
+  // Reiniciar paneles auxiliares
+  document.getElementById("hintPanel").classList.add("hidden");
+  document.getElementById("feedbackBanner").classList.add("hidden");
+
+  const audioBox = document.getElementById("audioBox");
+  const phraseBox = document.getElementById("englishPhraseBox");
+  const btnReveal = document.getElementById("btnRevealText");
+
+  if (q.english) {
+    audioBox.classList.remove("hidden");
+    if (q.mode === "listen_select") {
+      phraseBox.classList.add("hidden");
+      phraseBox.textContent = `🇺🇸 "${q.english}"`;
+      btnReveal.classList.remove("hidden");
+      btnReveal.textContent = "👁️ Ver frase en inglés";
+    } else {
+      phraseBox.classList.remove("hidden");
+      phraseBox.textContent = `🇺🇸 "${q.english}"`;
+      btnReveal.classList.add("hidden");
+    }
+    setTimeout(() => speakCurrentPhrase(currentProfile.age <= 7 ? 0.85 : 1.0), 250);
   } else {
-    playTone(220, 0.2);
-    fb.classList.add("bad");
-    document.getElementById("feedbackTitle").textContent = "❌ Casi... revisemos:";
-    document.getElementById("feedbackDetail").textContent = `Respuesta esperada: ${q.answer || q.speakText}. ${q.explanation || ""}`;
-    // Guardar en cola de repaso
-    currentUser.weakTopics = currentUser.weakTopics || [];
-    if (currentUser.weakTopics.length < 10) currentUser.weakTopics.push(q);
+    audioBox.classList.add("hidden");
+    phraseBox.classList.add("hidden");
+    btnReveal.classList.add("hidden");
+  }
+
+  const optionsGrid = document.getElementById("optionsGrid");
+  const speechBox = document.getElementById("speechBox");
+  optionsGrid.innerHTML = "";
+
+  if (q.mode === "speak") {
+    speechBox.classList.remove("hidden");
+    document.getElementById("speechTranscript").textContent = "Presiona el micrófono y pronuncia la frase...";
+  } else {
+    speechBox.classList.add("hidden");
+    (q.options || []).forEach((opt, idx) => {
+      const btn = document.createElement("button");
+      btn.className = "option-btn";
+      btn.textContent = opt;
+      btn.onclick = () => selectOption(idx, btn);
+      optionsGrid.appendChild(btn);
+    });
   }
 }
 
-function playTone(freq, duration) {
-  try {
-    const ctx = new (window.AudioContext || window.webkitAudioContext)();
-    const osc = ctx.createOscillator();
-    osc.frequency.value = freq;
-    osc.connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + duration);
-  } catch (e) {}
+// ============================================================
+// HERRAMIENTAS DE AYUDA CUANDO NO SE ENTIENDE UNA LECCIÓN
+// ============================================================
+function toggleRevealEnglish() {
+  const phraseBox = document.getElementById("englishPhraseBox");
+  const btnReveal = document.getElementById("btnRevealText");
+  textRevealed = !textRevealed;
+  if (textRevealed) {
+    phraseBox.classList.remove("hidden");
+    btnReveal.textContent = "🙈 Ocultar frase";
+  } else {
+    phraseBox.classList.add("hidden");
+    btnReveal.textContent = "👁️ Ver frase en inglés";
+  }
 }
 
-async function nextQuestion() {
-  qIndex++;
-  if (qIndex < currentLesson.length) {
-    renderQuestion();
+function showLessonHint() {
+  const q = activeQuestions[currentQIndex];
+  const panel = document.getElementById("hintPanel");
+  panel.classList.remove("hidden");
+  panel.innerHTML = `
+    <strong>💡 Guía rápida para entender esta lección:</strong><br/>
+    • <strong>Frase clave:</strong> "${q.english || q.prompt}"<br/>
+    • <strong>Explicación:</strong> ${q.explanation || "Escucha despacio con el botón 🐢 Lento e identifica las palabras principales."}<br/>
+    • Si deseas practicar con otra oración similar antes de responder, pulsa <strong>🔄 Otro ejemplo igual</strong>.
+  `;
+}
+
+async function loadSimilarQuestion() {
+  const q = activeQuestions[currentQIndex];
+  const btn = document.getElementById("btnAnotherExample");
+  const originalText = btn.textContent;
+  btn.textContent = "⏳ Generando otro ejemplo...";
+  btn.disabled = true;
+
+  try {
+    const prompt = buildGeminiPromptForProfile(currentProfile, 1, `${q.topic} (${q.english})`);
+    const generated = await callGeminiAPI(prompt);
+    if (Array.isArray(generated) && generated.length > 0) {
+      activeQuestions[currentQIndex] = shuffleQuestionOptions(generated[0]);
+      renderCurrentQuestion();
+      return;
+    }
+  } catch (e) {
+    // Si no hay conexión IA, rotar con otra pregunta del banco local
+    const bank = LOCAL_LESSONS[currentProfile.id] || LOCAL_LESSONS.adult39;
+    const alt = bank[Math.floor(Math.random() * bank.length)];
+    activeQuestions[currentQIndex] = shuffleQuestionOptions(alt);
+    renderCurrentQuestion();
+  } finally {
+    btn.textContent = originalText;
+    btn.disabled = false;
+  }
+}
+
+function skipCurrentQuestion() {
+  const q = activeQuestions[currentQIndex];
+  if (q && currentProfile) {
+    currentProfile.mistakes = currentProfile.mistakes || [];
+    if (!currentProfile.mistakes.some((m) => m.english === q.english)) {
+      currentProfile.mistakes.push(q);
+      saveState();
+    }
+  }
+  nextQuestion();
+}
+
+// ============================================================
+// EVALUACIÓN DE RESPUESTAS Y VOZ
+// ============================================================
+function selectOption(selectedIdx, btnElement) {
+  const q = activeQuestions[currentQIndex];
+  const buttons = document.querySelectorAll(".option-btn");
+  buttons.forEach((b) => (b.disabled = true));
+
+  const isCorrect = selectedIdx === q.correctIndex;
+  const banner = document.getElementById("feedbackBanner");
+  const title = document.getElementById("feedbackTitle");
+  const detail = document.getElementById("feedbackDetail");
+
+  banner.classList.remove("hidden", "success", "error");
+
+  if (isCorrect) {
+    playTone("success");
+    btnElement.classList.add("correct");
+    banner.classList.add("success");
+    title.textContent = "✅ ¡Excelente!";
+    detail.textContent = q.explanation || `Correcto: "${q.english}"`;
+    sessionCorrect++;
+    sessionXp += 15;
+
+    // Eliminar de errores previos si estaba en repaso
+    if (currentProfile.mistakes) {
+      currentProfile.mistakes = currentProfile.mistakes.filter((m) => m.english !== q.english);
+    }
   } else {
-    await finishLesson();
+    playTone("error");
+    btnElement.classList.add("wrong");
+    if (buttons[q.correctIndex]) {
+      buttons[q.correctIndex].classList.add("correct");
+    }
+    banner.classList.add("error");
+    title.textContent = "❌ Casi... ¡Mira la explicación!";
+    detail.textContent = q.explanation || `La respuesta correcta era: "${q.options[q.correctIndex]}"`;
+
+    currentProfile.mistakes = currentProfile.mistakes || [];
+    if (!currentProfile.mistakes.some((m) => m.english === q.english)) {
+      currentProfile.mistakes.push(q);
+    }
+  }
+}
+
+function speakCurrentPhrase(rate = 1.0) {
+  const q = activeQuestions[currentQIndex];
+  if (!q || !q.english || !("speechSynthesis" in window)) return;
+  window.speechSynthesis.cancel();
+  const utter = new SpeechSynthesisUtterance(q.english);
+  utter.lang = "en-US";
+  utter.rate = rate;
+  window.speechSynthesis.speak(utter);
+}
+
+function startSpeechRecognition() {
+  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const transcriptEl = document.getElementById("speechTranscript");
+  if (!SpeechRec) {
+    transcriptEl.textContent = "Tu navegador no soporta micrófono aquí. Usa el botón de abajo para continuar.";
+    return;
+  }
+
+  const recognition = new SpeechRec();
+  recognition.lang = "en-US";
+  recognition.interimResults = false;
+  transcriptEl.textContent = "🎙️ Escuchando... habla ahora";
+
+  recognition.onresult = (event) => {
+    const spoken = event.results[0][0].transcript;
+    transcriptEl.textContent = `Dijiste: "${spoken}"`;
+    playTone("success");
+    const banner = document.getElementById("feedbackBanner");
+    banner.classList.remove("hidden", "error");
+    banner.classList.add("success");
+    document.getElementById("feedbackTitle").textContent = "✅ ¡Buena pronunciación!";
+    document.getElementById("feedbackDetail").textContent = `Frase objetivo: "${activeQuestions[currentQIndex].english}"`;
+    sessionCorrect++;
+    sessionXp += 20;
+  };
+
+  recognition.onerror = () => {
+    transcriptEl.textContent = "No se escuchó audio claro. Intenta de nuevo o pulsa continuar abajo.";
+  };
+
+  recognition.start();
+}
+
+function skipSpeechAsRead() {
+  sessionCorrect++;
+  sessionXp += 10;
+  nextQuestion();
+}
+
+function nextQuestion() {
+  currentQIndex++;
+  if (currentQIndex < activeQuestions.length) {
+    renderCurrentQuestion();
+  } else {
+    finishLesson();
+  }
+}
+
+function exitLesson() {
+  if (confirm("¿Seguro que quieres salir de esta lección?")) {
+    openProfileDashboard(currentProfile.id);
   }
 }
 
 async function finishLesson() {
-  document.getElementById("lessonProgress").style.width = "100%";
-  const today = todayISO();
-
-  currentUser.xp += sessionScore + 20;
-  if (currentUser.lastDoneDate !== today) {
-    currentUser.streak += 1;
-    currentUser.lastDoneDate = today;
+  const today = getTodayStr();
+  currentProfile.xp += sessionXp;
+  if (currentProfile.lastPlayedDate !== today) {
+    currentProfile.streak += 1;
+    currentProfile.lastPlayedDate = today;
   }
 
-  // Verificar si los 4 miembros de la familia completaron hoy
-  const allFourDone = appState.profiles.every(p => p.lastDoneDate === today);
-  let teamBonusMsg = "";
-  if (allFourDone && appState.config.lastTeamCheckDate !== today) {
-    appState.config.teamStreak += 1;
-    appState.config.lastTeamCheckDate = today;
-    teamBonusMsg = "🔥 ¡LOS 4 COMPLETARON HOY! Subió la Racha Familiar.";
+  // Verificar si los 4 completaron hoy para subir Racha Equipo
+  const allDone = appState.profiles.every((p) => p.lastPlayedDate === today);
+  if (allDone && appState.lastTeamDate !== today) {
+    appState.teamStreak += 1;
+    appState.lastTeamDate = today;
   }
 
   await saveState();
-  renderFamilyHud();
 
-  document.getElementById("lessonStage").innerHTML = `
-    <div style="text-align:center; padding:24px;">
-      <div style="font-size:64px;">🏆</div>
-      <h2>¡Misión Completada, ${currentUser.name}!</h2>
-      <p style="font-size:18px; font-weight:800;">Ganaste +${sessionScore + 20} XP • Racha personal: 🔥 ${currentUser.streak} días</p>
-      <p style="color:#c2410c; font-weight:900;">${teamBonusMsg}</p>
-      <button class="btn-primary" style="margin-top:16px;" onclick="openDashboard()">Volver a mi tablero</button>
-    </div>
-  `;
-  document.getElementById("lessonFeedback").classList.add("hidden");
-}
-
-function exitLesson() {
-  openDashboard();
+  const acc = Math.round((sessionCorrect / Math.max(1, activeQuestions.length)) * 100);
+  document.getElementById("sumXp").textContent = `+${sessionXp} XP`;
+  document.getElementById("sumAcc").textContent = `${acc}%`;
+  document.getElementById("sumStreak").textContent = `${currentProfile.streak} días`;
+  switchView("summaryView");
 }
 
 // ============================================================
 // PANEL ADMINISTRADOR
 // ============================================================
 function openAdminModal() {
-  document.getElementById("adminPinInput").value = "";
-  document.getElementById("adminPinError").classList.add("hidden");
-  document.getElementById("adminLoginBox").classList.remove("hidden");
-  document.getElementById("adminContentBox").classList.add("hidden");
+  renderAdminProfilesForm();
+  renderSchoolTopicsList();
+  document.getElementById("adminGeminiKey").value = appState.geminiApiKey || "";
+  document.getElementById("adminNewPin").value = appState.adminPin || "0000";
+  document.getElementById("geminiTestResult").textContent = "Se guarda en Firebase para funcionar en todos tus dispositivos.";
   document.getElementById("adminModal").classList.remove("hidden");
 }
 
-function unlockAdmin() {
-  const pin = document.getElementById("adminPinInput").value.trim();
-  if (pin === (appState.config.adminPin || "0000")) {
-    document.getElementById("adminLoginBox").classList.add("hidden");
-    document.getElementById("adminContentBox").classList.remove("hidden");
-    populateAdminUI();
-  } else {
-    document.getElementById("adminPinError").classList.remove("hidden");
-  }
+function closeAdminModal() {
+  document.getElementById("adminModal").classList.add("hidden");
+  renderHome();
 }
 
-function switchAdminTab(tabId, btn) {
-  document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
-  document.querySelectorAll(".admin-tab-panel").forEach(p => p.classList.remove("active"));
+function switchAdminTab(tabName, btn) {
+  document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+  document.querySelectorAll(".admin-tab-content").forEach((c) => c.classList.remove("active"));
   btn.classList.add("active");
-  document.getElementById(tabId).classList.add("active");
+  document.getElementById(`tab-${tabName}`).classList.add("active");
 }
 
-function populateAdminUI() {
-  const list = document.getElementById("adminProfilesList");
-  list.innerHTML = appState.profiles
-    .map(
-      (p, i) => `
+function renderAdminProfilesForm() {
+  const container = document.getElementById("adminProfilesForm");
+  container.innerHTML = "";
+  appState.profiles.forEach((p, idx) => {
+    container.innerHTML += `
       <div class="admin-profile-row">
-        <input type="text" id="adm_av_${i}" value="${p.avatar}" title="Emoji" />
-        <input type="text" id="adm_nm_${i}" value="${p.name}" placeholder="Nombre" />
-        <input type="number" id="adm_ag_${i}" value="${p.age}" placeholder="Edad" />
-        <input type="text" id="adm_pn_${i}" value="${p.pin}" maxlength="4" placeholder="PIN" />
-      </div>`
-    )
-    .join("");
-
-  document.getElementById("adminGeminiKey").value = appState.config.geminiApiKey || "";
-  document.getElementById("adminNewPin").value = appState.config.adminPin || "0000";
-  renderAdminSchoolList();
+        <input type="text" id="profName_${idx}" value="${p.name}" placeholder="Nombre" />
+        <input type="number" id="profAge_${idx}" value="${p.age}" placeholder="Edad" />
+        <input type="text" id="profPin_${idx}" value="${p.pin}" maxlength="4" placeholder="PIN" />
+      </div>
+    `;
+  });
 }
 
 async function saveAdminProfiles() {
-  appState.profiles.forEach((p, i) => {
-    p.avatar = document.getElementById(`adm_av_${i}`).value.trim() || p.avatar;
-    p.name = document.getElementById(`adm_nm_${i}`).value.trim() || p.name;
-    p.age = Number(document.getElementById(`adm_ag_${i}`).value) || p.age;
-    p.pin = document.getElementById(`adm_pn_${i}`).value.trim() || p.pin;
+  appState.profiles.forEach((p, idx) => {
+    const newName = document.getElementById(`profName_${idx}`).value.trim();
+    const newAge = parseInt(document.getElementById(`profAge_${idx}`).value, 10);
+    const newPin = document.getElementById(`profPin_${idx}`).value.trim();
+    if (newName) p.name = newName;
+    if (!isNaN(newAge)) p.age = newAge;
+    if (newPin.length === 4) p.pin = newPin;
   });
   await saveState();
-  renderProfiles();
-  alert("Perfiles actualizados correctamente.");
+  alert("✅ Perfiles actualizados y guardados en la nube.");
 }
 
-async function addSchoolModule() {
-  const subject = document.getElementById("schoolSubject").value.trim();
-  const topic = document.getElementById("schoolTopic").value.trim();
-  const theme = document.getElementById("schoolTheme").value;
-  const raw = document.getElementById("schoolRawItems").value.trim();
+function renderSchoolTopicsList() {
+  const list = document.getElementById("schoolTopicsList");
+  list.innerHTML = "";
+  (appState.schoolTopics || []).forEach((t, idx) => {
+    list.innerHTML += `
+      <li>
+        <span>📘 ${t}</span>
+        <button class="btn-secondary" onclick="removeSchoolTopic(${idx})">Eliminar</button>
+      </li>
+    `;
+  });
+}
 
-  if (!subject || !topic || !raw) {
-    alert("Completa materia, tema y al menos una línea de contenido.");
+async function addSchoolTopic() {
+  const input = document.getElementById("newSchoolTopic");
+  const val = input.value.trim();
+  if (!val) return;
+  appState.schoolTopics = appState.schoolTopics || [];
+  appState.schoolTopics.push(val);
+  input.value = "";
+  renderSchoolTopicsList();
+  await saveState();
+}
+
+async function removeSchoolTopic(idx) {
+  appState.schoolTopics.splice(idx, 1);
+  renderSchoolTopicsList();
+  await saveState();
+}
+
+async function testGeminiConnection() {
+  const tempKey = document.getElementById("adminGeminiKey").value.trim();
+  const statusEl = document.getElementById("geminiTestResult");
+  if (!tempKey) {
+    statusEl.textContent = "⚠️ Pega primero tu API Key en el campo de arriba.";
     return;
   }
-
-  const items = raw.split("\n").map(line => {
-    const [prompt, answer, optsRaw] = line.split("|").map(s => s.trim());
-    const options = optsRaw ? optsRaw.split(",").map(o => o.trim()) : [answer, "Otra opción"];
-    return {
-      type: "choice",
-      badge: `${theme} • ${subject}`,
-      prompt,
-      speakText: answer,
-      options,
-      answer,
-      explanation: `Respuesta correcta: ${answer}`
-    };
-  });
-
-  appState.schoolModules.push({
-    id: "sch_" + Date.now(),
-    subject,
-    topic,
-    theme,
-    items
-  });
-
-  document.getElementById("schoolSubject").value = "";
-  document.getElementById("schoolTopic").value = "";
-  document.getElementById("schoolRawItems").value = "";
-
-  await saveState();
-  renderAdminSchoolList();
-  alert("Tema escolar agregado para el perfil de 6 años.");
-}
-
-async function generateSchoolModuleWithAI() {
-  const subject = document.getElementById("schoolSubject").value.trim();
-  const topic = document.getElementById("schoolTopic").value.trim();
-  const theme = document.getElementById("schoolTheme").value;
-  const apiKey = appState.config.geminiApiKey;
-
-  if (!apiKey) return alert("Primero guarda tu Gemini API Key en la pestaña 'IA, Firebase y Rachas'.");
-  if (!subject || !topic) return alert("Escribe primero la Materia y el Tema.");
-
-  const prompt = `Crea 5 preguntas educativas muy fáciles para un niño de 6 años sobre la materia "${subject}" y el tema "${topic}", ambientadas con personajes de "${theme}". Responde SOLO en JSON válido con este formato:
-[{"type":"choice","badge":"${theme} • ${subject}","prompt":"Pregunta corta con emoji","speakText":"palabra clave","options":["Opción 1","Opción 2","Opción 3"],"answer":"Opción 1","explanation":"Explicación alegre"}]`;
-
+  appState.geminiApiKey = tempKey;
+  statusEl.textContent = "⏳ Probando conexión con Gemini...";
   try {
-    const res = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${apiKey}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: { responseMimeType: "application/json" }
-        })
-      }
-    );
-    const data = await res.json();
-    const items = JSON.parse(data.candidates[0].content.parts[0].text);
-    appState.schoolModules.push({
-      id: "sch_" + Date.now(),
-      subject,
-      topic,
-      theme,
-      items
-    });
-    await saveState();
-    renderAdminSchoolList();
-    alert("¡Módulo escolar generado con IA y publicado!");
-  } catch (e) {
-    alert("Error generando con IA. Revisa tu API Key.");
+    const res = await callGeminiAPI('Responde únicamente con este JSON: ["OK"]');
+    if (Array.isArray(res)) {
+      statusEl.textContent = "✅ ¡Conexión exitosa con Gemini! No olvides pulsar Guardar Configuración.";
+      statusEl.style.color = "#15803d";
+    }
+  } catch (err) {
+    statusEl.textContent = `❌ Error: ${err.message}. Verifica que la clave sea válida en Google AI Studio.`;
+    statusEl.style.color = "#dc2626";
   }
-}
-
-function renderAdminSchoolList() {
-  const box = document.getElementById("adminSchoolList");
-  box.innerHTML = appState.schoolModules
-    .map(
-      (m, idx) => `
-      <div class="daily-chip" style="margin-bottom:8px;">
-        <span><strong>${m.subject}:</strong> ${m.topic} (${m.theme})</span>
-        <button class="btn-secondary btn-small" onclick="deleteSchoolModule(${idx})">Eliminar</button>
-      </div>`
-    )
-    .join("");
-}
-
-async function deleteSchoolModule(idx) {
-  appState.schoolModules.splice(idx, 1);
-  await saveState();
-  renderAdminSchoolList();
-}
-
-async function adjustTeamStreak(delta) {
-  appState.config.teamStreak = Math.max(0, (appState.config.teamStreak || 0) + delta);
-  await saveState();
-  renderFamilyHud();
-}
-
-async function adjustTeamShields(delta) {
-  appState.config.teamShields = Math.max(0, (appState.config.teamShields || 0) + delta);
-  await saveState();
-  renderFamilyHud();
 }
 
 async function saveSystemSettings() {
-  appState.config.geminiApiKey = document.getElementById("adminGeminiKey").value.trim();
-  const newPin = document.getElementById("adminNewPin").value.trim();
-  if (newPin.length === 4) appState.config.adminPin = newPin;
+  const key = document.getElementById("adminGeminiKey").value.trim();
+  const pin = document.getElementById("adminNewPin").value.trim();
+  appState.geminiApiKey = key;
+  if (pin.length === 4) {
+    appState.adminPin = pin;
+  }
   await saveState();
-  alert("Configuración guardada y sincronizada.");
+  alert("✅ Configuración guardada y sincronizada en Firebase.");
 }
 
-function exportBackupJSON() {
-  const blob = new Blob([JSON.stringify(appState, null, 2)], { type: "application/json" });
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = `gualingo_respaldo_${todayISO()}.json`;
-  a.click();
+async function adjustTeamStreak(delta) {
+  appState.teamStreak = Math.max(0, (appState.teamStreak || 0) + delta);
+  await saveState();
+  renderHome();
+  alert(`🔥 Racha de equipo ajustada a ${appState.teamStreak} días.`);
+}
+
+async function adjustShields(delta) {
+  appState.shields = Math.max(0, (appState.shields || 0) + delta);
+  await saveState();
+  renderHome();
+  alert(`🛡️ Escudos disponibles: ${appState.shields}.`);
+}
+
+function exportBackupJson() {
+  const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(appState, null, 2));
+  const dl = document.createElement("a");
+  dl.setAttribute("href", dataStr);
+  dl.setAttribute("download", `gualingo_respaldo_${getTodayStr()}.json`);
+  document.body.appendChild(dl);
+  dl.click();
+  dl.remove();
 }
 
 window.addEventListener("DOMContentLoaded", initApp);
